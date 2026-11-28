@@ -84,7 +84,7 @@ The **laminated** update.
 * Improving performance of `xan explode -e`.
 * Improving performance of `xan matrix`.
 * Improving performance of `xan from -f=(parquet|ndjson|npy)`.
-* Improving performance of `xan dedup` by decreasing allocations.
+* Improving performance of `xan join`, `xan dedup`, `xan top`, `xan blank`, `xan window'` & `xan sample` by optimizing allocations.
 
 *Quality of Life*
 

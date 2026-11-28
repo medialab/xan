@@ -3,6 +3,7 @@ use std::collections::BinaryHeap;
 use std::io;
 use std::num::NonZeroUsize;
 
+use phylacter::ByteKey;
 use rand::{Rng, RngExt};
 use simd_csv::ByteRecord;
 
@@ -233,7 +234,7 @@ impl Args {
             .unwrap()
             .selection(rdr.byte_headers()?, has_headers)?;
 
-        let mut global_reservoir: ClusteredInsertHashmap<ByteRecord, GroupReservoir> =
+        let mut global_reservoir: ClusteredInsertHashmap<ByteKey, GroupReservoir> =
             ClusteredInsertHashmap::new();
 
         let mut rng = self.rng();
@@ -290,7 +291,7 @@ impl Args {
 
         let mut reservoir: Vec<ByteRecord> = Vec::with_capacity(sample_size);
 
-        let mut current_group_opt: Option<ByteRecord> = None;
+        let mut current_group_opt: Option<ByteKey> = None;
         let mut i: usize = 0;
 
         while rdr.read_byte_record(&mut record)? {
@@ -350,7 +351,7 @@ impl Args {
             .unwrap()
             .single_selection(rdr.byte_headers()?, has_headers)?;
 
-        let mut global_reservoir: ClusteredInsertHashmap<ByteRecord, BinaryHeap<WeightedRow>> =
+        let mut global_reservoir: ClusteredInsertHashmap<ByteKey, BinaryHeap<WeightedRow>> =
             ClusteredInsertHashmap::new();
 
         for result in rdr.byte_records() {
@@ -413,7 +414,7 @@ impl Args {
 
         let mut reservoir: BinaryHeap<WeightedRow> = BinaryHeap::with_capacity(sample_size);
 
-        let mut current_group_opt: Option<ByteRecord> = None;
+        let mut current_group_opt: Option<ByteKey> = None;
 
         for result in rdr.byte_records() {
             let record = result?;

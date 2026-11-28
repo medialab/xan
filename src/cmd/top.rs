@@ -2,6 +2,7 @@ use std::iter::once;
 use std::num::NonZeroUsize;
 
 use ordered_float::NotNan;
+use phylacter::ByteKey;
 use simd_csv::ByteRecord;
 
 use crate::CliResult;
@@ -229,11 +230,11 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 Ok(())
             };
 
-            let mut current_group_opt: Option<ByteRecord> = None;
+            let mut current_group_opt: Option<ByteKey> = None;
 
             while rdr.read_byte_record(&mut record)? {
                 if let Some(score) = args.new_value(&record[score_column]) {
-                    let group: ByteRecord = sel.select(&record).collect();
+                    let group = sel.select(&record).collect();
 
                     match &current_group_opt {
                         Some(current_group) if current_group != &group => {
@@ -250,7 +251,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             flush(&mut heap, &mut buffer)?;
         } else {
             let mut groups: ClusteredInsertHashmap<
-                ByteRecord,
+                ByteKey,
                 TopKHeapMapWithTies<DynamicOrd<Value>, ByteRecord>,
             > = ClusteredInsertHashmap::new();
 

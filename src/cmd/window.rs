@@ -1,4 +1,5 @@
 use bstr::ByteSlice;
+use phylacter::ByteKey;
 use simd_csv::ByteRecord;
 
 use crate::CliResult;
@@ -39,7 +40,7 @@ fn build_along_columns_record(
 
 #[derive(Default, Debug)]
 struct Groups {
-    map: ClusteredInsertHashmap<ByteRecord, Vec<usize>>,
+    map: ClusteredInsertHashmap<ByteKey, Vec<usize>>,
     dense: Vec<ByteRecord>,
 }
 
@@ -330,7 +331,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         return Ok(writer.flush()?);
     }
 
-    let mut group_opt: Option<ByteRecord> = None;
+    let mut group_opt: Option<ByteKey> = None;
     let mut row_index: usize = 0;
 
     while reader.read_byte_record(&mut record)? {

@@ -1,3 +1,4 @@
+use phylacter::ByteKey;
 use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
@@ -61,10 +62,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     let mut record = ByteRecord::new();
-    let mut current: Option<ByteRecord> = None;
+    let mut current: Option<ByteKey> = None;
 
     while rdr.read_byte_record(&mut record)? {
-        let key = sel.select(&record).collect::<ByteRecord>();
+        let key = sel.select(&record).collect();
 
         match current.as_ref() {
             Some(current_key) if current_key == &key => {

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use aho_corasick::AhoCorasick;
 use bstr::ByteSlice;
 use pariter::IteratorExt;
+use phylacter::ByteKey;
 use regex::bytes::{RegexSet, RegexSetBuilder};
 use simd_csv::{ByteRecord, Writer};
 
@@ -27,7 +28,7 @@ enum DropKey {
     Both,
 }
 
-fn get_row_key(sel: &Selection, row: &ByteRecord, case_insensitive: bool) -> ByteRecord {
+fn get_row_key(sel: &Selection, row: &ByteRecord, case_insensitive: bool) -> ByteKey {
     sel.select(row)
         .map(|v| transform(v, case_insensitive))
         .collect()
@@ -107,7 +108,7 @@ impl IndexNode {
 struct Index {
     case_insensitive: bool,
     nulls: bool,
-    map: HashMap<ByteRecord, (usize, usize)>,
+    map: HashMap<ByteKey, (usize, usize)>,
     nodes: Vec<IndexNode>,
 }
 
@@ -141,7 +142,7 @@ impl Index {
     fn add(&mut self, sel: &Selection, record: ByteRecord) {
         let key = get_row_key(sel, &record, self.case_insensitive);
 
-        if !self.nulls && key.iter().all(|c| c.is_empty()) {
+        if !self.nulls && sel.select(&record).all(|c| c.is_empty()) {
             return;
         }
 
@@ -174,7 +175,7 @@ impl Index {
         let mut is_match = false;
         let key = get_row_key(sel, record, self.case_insensitive);
 
-        if !self.nulls && key.iter().all(|c| c.is_empty()) {
+        if !self.nulls && sel.select(record).all(|c| c.is_empty()) {
             return Ok(is_match);
         }
 
@@ -880,14 +881,14 @@ impl Args {
             writer.write_byte_record(&left_headers)?;
         }
 
-        let mut index: HashSet<ByteRecord> = HashSet::new();
+        let mut index: HashSet<ByteKey> = HashSet::new();
 
         let mut right_record = simd_csv::ByteRecord::new();
 
         while right_reader.read_byte_record(&mut right_record)? {
             let key = get_row_key(&right_sel, &right_record, self.flag_ignore_case);
 
-            if !self.flag_nulls && key.iter().all(|c| c.is_empty()) {
+            if !self.flag_nulls && right_sel.select(&right_record).all(|c| c.is_empty()) {
                 continue;
             }
 
