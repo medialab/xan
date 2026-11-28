@@ -4,6 +4,7 @@ use std::str;
 
 use colored::Colorize;
 use dlv_list::{Index, VecList};
+use phylacter::ByteKey;
 use simd_csv::ByteRecord;
 use transient_btree_index::{BtreeConfig, BtreeIndex};
 use unicode_width::UnicodeWidthStr;
@@ -183,7 +184,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 .collect();
         }
 
-        let mut already_seen = HashSet::<ByteRecord>::new();
+        let mut already_seen = HashSet::<ByteKey>::new();
         let mut record = ByteRecord::new();
 
         let mut count: u64 = 0;
@@ -254,13 +255,13 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     if args.flag_external {
         let mut record = ByteRecord::new();
 
-        let mut btree_index = BtreeIndex::<Vec<Vec<u8>>, ()>::with_capacity(
+        let mut btree_index = BtreeIndex::<ByteKey, ()>::with_capacity(
             BtreeConfig::default().fixed_value_size(0),
             1024,
         )?;
 
         while rdr.read_byte_record(&mut record)? {
-            let key = sel.collect(&record);
+            let key = sel.select(&record).collect();
 
             if btree_index.insert(key, ())?.is_none() {
                 record_writer.emit_record(&record)?;
@@ -325,7 +326,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         // Sorted, keep first
         (true, DedupMode::KeepFirst) => {
             let mut record = ByteRecord::new();
-            let mut current: Option<ByteRecord> = None;
+            let mut current: Option<ByteKey> = None;
 
             while rdr.read_byte_record(&mut record)? {
                 let key = sel.select(&record).collect();
@@ -348,7 +349,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         // Sorted, keep last
         (true, DedupMode::KeepLast) => {
-            let mut current: Option<(ByteRecord, ByteRecord)> = None;
+            let mut current: Option<(ByteKey, ByteRecord)> = None;
 
             for result in rdr.byte_records() {
                 let record = result?;
@@ -374,7 +375,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         // Unsorted, keep duplicates
         (false, DedupMode::KeepDuplicates) => {
-            let mut map: HashMap<ByteRecord, Option<(usize, Rc<ByteRecord>)>> = HashMap::new();
+            let mut map: HashMap<ByteKey, Option<(usize, Rc<ByteRecord>)>> = HashMap::new();
             let mut records: Vec<(bool, Rc<ByteRecord>)> = Vec::new();
             let mut record = ByteRecord::new();
             let mut index: usize = 0;
@@ -412,7 +413,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             let mut record = ByteRecord::new();
 
             struct PreviousEntry {
-                key: ByteRecord,
+                key: ByteKey,
                 record: ByteRecord,
                 already_emitted: bool,
             }
@@ -462,7 +463,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         // Unsorted choose
         (false, DedupMode::Choose(expr)) => {
-            let mut map: IndexMap<ByteRecord, ByteRecord> = new_index_map();
+            let mut map: IndexMap<ByteKey, ByteRecord> = new_index_map();
             let mut program = ChooseProgram::parse(&expr, &headers, rconf.no_headers)?;
             let mut record = ByteRecord::new();
             let mut index: usize = 0;
@@ -494,7 +495,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         // Sorted choose
         (true, DedupMode::Choose(expr)) => {
-            let mut current_opt: Option<(ByteRecord, ByteRecord)> = None;
+            let mut current_opt: Option<(ByteKey, ByteRecord)> = None;
             let mut program = ChooseProgram::parse(&expr, &headers, rconf.no_headers)?;
             let mut record = ByteRecord::new();
             let mut index: usize = 0;
@@ -594,7 +595,7 @@ impl<W: Write> RecordWriter<'_, W> {
 }
 
 struct KeepLastSet {
-    map: HashMap<ByteRecord, Index<ByteRecord>>,
+    map: HashMap<ByteKey, Index<ByteRecord>>,
     list: VecList<ByteRecord>,
 }
 
@@ -607,7 +608,7 @@ impl KeepLastSet {
     }
 
     #[must_use]
-    fn push(&mut self, key: ByteRecord, record: ByteRecord) -> Option<ByteRecord> {
+    fn push(&mut self, key: ByteKey, record: ByteRecord) -> Option<ByteRecord> {
         match self.map.entry(key) {
             Entry::Occupied(mut entry) => {
                 let current_index = entry.get_mut();
@@ -629,7 +630,7 @@ impl KeepLastSet {
 }
 
 enum DedupSet {
-    String(HashSet<ByteRecord>),
+    String(HashSet<ByteKey>),
     U32(HashSet<u32>),
     U32Pair(HashSet<(u32, u32)>),
 }
