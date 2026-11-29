@@ -90,6 +90,7 @@ The **laminated** update.
 *Quality of Life*
 
 * `xan headers` will now also report common headers when file diverge.
+* Friendlier consistent group ordering across commands.
 
 ## 0.61.0
 

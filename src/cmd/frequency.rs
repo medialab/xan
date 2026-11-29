@@ -5,7 +5,9 @@ use simd_csv::ByteRecord;
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
-use crate::collections::{ApproxCounterAlgorithm, ClusteredInsertHashmap, Counter, CounterSpec};
+use crate::collections::{
+    ApproxCounterAlgorithm, Counter, CounterSpec, MRUIndexMap, new_mru_index_map,
+};
 use crate::config::{Config, Delimiter};
 use crate::select::SelectedColumns;
 use crate::utils;
@@ -218,10 +220,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     if let Some(groupby_sel) = groupby_sel_opt {
-        let mut groups_to_fields_to_counter: ClusteredInsertHashmap<
-            GroupKey,
-            Vec<Counter<ValueKey>>,
-        > = ClusteredInsertHashmap::new();
+        let mut groups_to_fields_to_counter: MRUIndexMap<GroupKey, Vec<Counter<ValueKey>>> =
+            new_mru_index_map();
 
         let output_headers = {
             let mut r = ByteRecord::new();
