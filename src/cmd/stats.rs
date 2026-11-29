@@ -6,7 +6,7 @@ use bstr::ByteSlice;
 use colored::Colorize;
 use jiff::{civil::date, tz::TimeZone};
 use pad::{Alignment, PadStr};
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
@@ -18,7 +18,6 @@ use crate::collections::{Counter, CounterSpec, MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
 use crate::moonblade::{DynamicNumber, Stats, TemporalExtent, Welford};
 use crate::scales::{Extent, ExtentBuilder, HistogramBuilder, Scale, ScaleType, sturges};
-use crate::select::SelectedColumns;
 use crate::temporal::{AnyTemporal, parse_fuzzy_temporal};
 use crate::utils::{self, ColorMode, ColorOrStyles, format_number};
 
@@ -507,8 +506,8 @@ Common options:
 #[derive(Clone, Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    flag_select: SelectedColumns,
-    flag_groupby: Option<SelectedColumns>,
+    flag_select: Selector,
+    flag_groupby: Option<Selector>,
     flag_report: bool,
     flag_color: ColorMode,
     flag_cols: Option<String>,
@@ -576,18 +575,17 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconf = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.flag_select.clone());
+        .no_headers(args.flag_no_headers);
 
     let mut rdr = rconf.simd_reader()?;
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
     let headers = rdr.byte_headers()?.clone();
-    let mut sel = rconf.selection(&headers)?;
+    let mut sel = rdr.select(&args.flag_select)?;
     let groupby_sel_opt = args
         .flag_groupby
         .as_ref()
-        .map(|cols| cols.selection(&headers, !rconf.no_headers))
+        .map(|cols| rdr.select(cols))
         .transpose()?;
 
     // No need to consider the grouping column when aggregating stats

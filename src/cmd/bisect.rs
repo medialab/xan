@@ -1,12 +1,11 @@
 use std::cmp::Ordering;
 use std::io::{SeekFrom, Write, stderr};
 
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::cmd::sort::{Number, compare_num, parse_num};
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -126,7 +125,7 @@ Common options:
 
 #[derive(Deserialize, Debug)]
 struct Args {
-    arg_column: SelectedColumns,
+    arg_column: Selector,
     arg_value: String,
     arg_input: String,
     flag_exclude: bool,
@@ -182,11 +181,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconf = Config::new(&Some(args.arg_input.clone()))
         .no_headers(args.flag_no_headers)
-        .select(args.arg_column.clone())
         .delimiter(args.flag_delimiter);
 
     let mut seeker = rconf.simd_seeker()?.ok_or("File cannot be seeked!")?;
-    let column_index = rconf.single_selection(seeker.byte_headers())?;
+    let column_index = seeker.select_one(&args.arg_column)?;
 
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 

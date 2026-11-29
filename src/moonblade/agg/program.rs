@@ -1592,12 +1592,10 @@ impl PivotedColumnNamesIndex {
     }
 }
 
-type GroupKey = Vec<Vec<u8>>;
-
 #[derive(Debug, Clone)]
 pub struct PivotAggregationProgram {
     planner: ConcreteAggregationPlanner,
-    groups: IndexMap<GroupKey, BTreeMap<Vec<u8>, CompositeAggregator>>,
+    groups: IndexMap<ByteRecord, BTreeMap<Vec<u8>, CompositeAggregator>>,
     headers_index: HeadersIndex,
     pivoted_column_names_index: PivotedColumnNamesIndex,
 }
@@ -1643,7 +1641,7 @@ impl PivotAggregationProgram {
 
     pub fn run_with_record(
         &mut self,
-        group: GroupKey,
+        group: ByteRecord,
         pivot: Vec<u8>,
         index: usize,
         record: &ByteRecord,
@@ -1683,8 +1681,9 @@ impl PivotAggregationProgram {
         for (group, mut pivot_map) in self.groups.into_iter() {
             record.clear();
 
-            for cell in group {
-                record.push_field(&cell);
+            // TODO: we could actually use the group allocation here
+            for cell in &group {
+                record.push_field(cell);
             }
 
             for name in names.iter() {
@@ -1713,7 +1712,7 @@ impl PivotAggregationProgram {
 pub struct GroupAlongColumnsAggregationProgram {
     planner: ConcreteAggregationPlanner,
     cols: usize,
-    groups: MRUIndexMap<GroupKey, Vec<CompositeAggregator>>,
+    groups: MRUIndexMap<ByteRecord, Vec<CompositeAggregator>>,
     headers_index: HeadersIndex,
 }
 
@@ -1746,7 +1745,7 @@ impl GroupAlongColumnsAggregationProgram {
 
     pub fn run_with_col_indices(
         &mut self,
-        group: GroupKey,
+        group: ByteRecord,
         row_index: usize,
         col_indices: impl Iterator<Item = usize>,
         record: &ByteRecord,
@@ -1776,7 +1775,7 @@ impl GroupAlongColumnsAggregationProgram {
     pub fn into_byte_records(
         self,
         parallel: bool,
-    ) -> impl Iterator<Item = Result<(GroupKey, ByteRecord), SpecifiedEvaluationError>> {
+    ) -> impl Iterator<Item = Result<(ByteRecord, ByteRecord), SpecifiedEvaluationError>> {
         let planner = self.planner;
         let headers_index = self.headers_index;
 

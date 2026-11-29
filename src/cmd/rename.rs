@@ -3,12 +3,11 @@ use std::io::{self, BufWriter, Write};
 use lazy_static::lazy_static;
 use regex::Regex;
 use regex::bytes::Regex as BytesRegex;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selection, Selector};
 use unidecode::unidecode;
 
 use crate::CliResult;
 use crate::config::{Config, DEFAULT_BUFWRITER_CAPACITY, Delimiter};
-use crate::select::{SelectedColumns, Selection};
 use crate::utils;
 
 lazy_static! {
@@ -98,7 +97,7 @@ struct Args {
     arg_columns: Option<String>,
     arg_pattern: Option<String>,
     arg_replacement: Option<String>,
-    flag_select: Option<SelectedColumns>,
+    flag_select: Option<Selector>,
     flag_output: Option<String>,
     flag_no_headers: bool,
     flag_delimiter: Option<Delimiter>,
@@ -113,9 +112,10 @@ struct Args {
 pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut args: Args = utils::get_args(USAGE, argv)?;
 
-    let mut rconfig = Config::new(&args.arg_input)
+    let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
         .no_headers(args.flag_no_headers);
+
     let wconfig = Config::new(&args.flag_output);
 
     if rconfig.is_standard_csv() {
@@ -177,22 +177,21 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         return Ok(());
     }
 
-    let headers = peeker.peek_byte_record()?;
+    let headers = peeker.peek_byte_record()?.clone();
     let mut ignored_in_rename_as: Option<Vec<usize>> = None;
     let mut nothing_to_do = false;
 
     let selection = match args.flag_select {
         Some(mut selection) => {
             if args.flag_force {
-                ignored_in_rename_as = Some(selection.retain_known(headers));
+                ignored_in_rename_as = Some(selection.retain_known(&headers));
 
                 if selection.is_empty() {
                     nothing_to_do = true;
                 }
             }
 
-            rconfig = rconfig.select(selection);
-            rconfig.selection(headers)?
+            selection.select(&headers, peeker.has_headers())?
         }
         None => Selection::full(headers.len()),
     };
@@ -206,7 +205,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     } else if args.flag_slugify {
         headers
             .iter()
-            .zip(selection.mask(headers.len()))
+            .zip(selection.mask())
             .map(|(h, is_selected)| {
                 if is_selected {
                     slugify(h).into_bytes()
@@ -218,7 +217,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     } else if let Some(prefix) = args.flag_prefix {
         headers
             .iter()
-            .zip(selection.mask(headers.len()))
+            .zip(selection.mask())
             .map(|(h, is_selected)| {
                 if is_selected {
                     [prefix.as_bytes(), h].concat()
@@ -230,7 +229,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     } else if let Some(suffix) = args.flag_suffix {
         headers
             .iter()
-            .zip(selection.mask(headers.len()))
+            .zip(selection.mask())
             .map(|(h, is_selected)| {
                 if is_selected {
                     [h, suffix.as_bytes()].concat()
@@ -245,7 +244,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         headers
             .iter()
-            .zip(selection.mask(headers.len()))
+            .zip(selection.mask())
             .map(|(h, is_selected)| {
                 if is_selected {
                     pattern.replace_all(h, replacement.as_bytes()).into_owned()
@@ -275,7 +274,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         headers
             .iter()
-            .zip(selection.indexed_mask(headers.len()))
+            .zip(selection.indexed_mask())
             .map(|(h, o)| if let Some(i) = o { &rename_as[i] } else { h })
             .collect()
     };

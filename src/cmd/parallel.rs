@@ -17,7 +17,7 @@ use colored::{ColoredString, Colorize};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use phylacter::{TopKHeapMapWithTies, cmp::MaybeReverse};
 use rayon::{ThreadPoolBuilder, prelude::*};
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 use tempfile::{NamedTempFile, TempDir};
 
 use crate::cmd::progress::get_progress_style;
@@ -26,7 +26,6 @@ use crate::collections::{ApproxCounterAlgorithm, Counter, CounterSpec};
 use crate::config::{Compression, Config, Delimiter};
 use crate::moonblade::{AggregationProgram, GroupAggregationProgram, Stats};
 use crate::processing::{Children, parse_pipeline};
-use crate::select::SelectedColumns;
 use crate::utils::{self, FilenameTemplate};
 use crate::{CliError, CliResult};
 
@@ -719,20 +718,20 @@ pub struct Args {
     cmd_map: bool,
     pub arg_inputs: Vec<String>,
     pub arg_expr: Option<String>,
-    pub arg_group: Option<SelectedColumns>,
-    pub arg_column: Option<SelectedColumns>,
+    pub arg_group: Option<Selector>,
+    pub arg_column: Option<Selector>,
     arg_template: Option<FilenameTemplate>,
     pub flag_preprocess: Option<String>,
     pub flag_shell_preprocess: Option<String>,
     pub flag_run: Option<String>,
     flag_progress: bool,
     pub flag_threads: Option<NonZeroUsize>,
-    flag_path_column: Option<SelectedColumns>,
+    flag_path_column: Option<Selector>,
     flag_glob: Option<String>,
     flag_dont_chunk: bool,
     flag_buffer_size: isize,
     pub flag_source_column: Option<String>,
-    pub flag_select: SelectedColumns,
+    pub flag_select: Selector,
     pub flag_sep: Option<String>,
     pub flag_limit: usize,
     pub flag_no_extra: bool,
@@ -1406,7 +1405,7 @@ impl Args {
             let mut csv_reader = input_reader.take_simd_zero_copy_reader();
             let headers = input_reader.headers(csv_reader.byte_headers()?);
 
-            let sel = self.flag_select.selection(&headers, true)?;
+            let sel = self.flag_select.select(&headers, true)?;
 
             let mut freq_tables =
                 FrequencyTables::with_capacity(sel.select(&headers).collect(), counter_spec);
@@ -1414,7 +1413,7 @@ impl Args {
             while let Some(record) = csv_reader.read_byte_record()? {
                 for (counter, cell) in freq_tables
                     .iter_mut()
-                    .zip(sel.iter().map(|i| record.unescape(*i).unwrap()))
+                    .zip(sel.iter().map(|i| record.unescape(i).unwrap()))
                 {
                     if let Some(sep) = &self.flag_sep {
                         for subcell in cell.split_str(sep) {
@@ -1496,7 +1495,7 @@ impl Args {
             let mut csv_reader = input_reader.take_simd_csv_reader();
             let headers = input_reader.headers(csv_reader.byte_headers()?);
 
-            let sel = self.flag_select.selection(&headers, true)?;
+            let sel = self.flag_select.select(&headers, true)?;
 
             let mut local_stats =
                 StatsTables::with_capacity(sel.select(&headers).collect(), || self.new_stats());
@@ -1586,7 +1585,7 @@ impl Args {
             let mut csv_reader = input_reader.take_simd_csv_reader();
             let headers = input_reader.headers(csv_reader.byte_headers()?);
 
-            let sel = self.arg_group.clone().unwrap().selection(&headers, true)?;
+            let sel = self.arg_group.as_ref().unwrap().select(&headers, true)?;
 
             let mut record = ByteRecord::new();
             let mut program =
@@ -1819,7 +1818,7 @@ impl Args {
                 .arg_column
                 .as_ref()
                 .unwrap()
-                .single_selection(&headers, true)?;
+                .select_one(&headers, true)?;
 
             let mut local_heap =
                 TopKHeapMapWithTies::<MaybeReverse<TopValue, REVERSE>, ByteRecord>::new(

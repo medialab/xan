@@ -1,9 +1,10 @@
 use std::io::{Write, stdout};
 
+use simd_csv::{ByteRecord, Selection, Selector};
+
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
 use crate::moonblade::PivotAggregationProgram;
-use crate::select::{SelectedColumns, Selection};
 use crate::utils;
 
 // TODO: optimize when names are known beforehand
@@ -86,9 +87,9 @@ Common options:
 #[derive(Deserialize, Debug)]
 struct Args {
     arg_input: Option<String>,
-    arg_columns: Option<SelectedColumns>,
+    arg_columns: Option<Selector>,
     arg_expr: Option<String>,
-    flag_groupby: Option<SelectedColumns>,
+    flag_groupby: Option<Selector>,
     flag_column_sep: String,
     #[serde(rename = "flag_P")]
     flag_p: usize,
@@ -110,38 +111,35 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     // Handling defaults
-    let arg_column = args
-        .arg_columns
-        .unwrap_or_else(|| SelectedColumns::parse("name").unwrap());
+    let arg_columns = args.arg_columns.unwrap_or_else(|| "name".parse().unwrap());
 
     let arg_expr = args.arg_expr.unwrap_or_else(|| "first(value)".to_string());
 
     let rconf = Config::new(&args.arg_input)
         .no_headers(args.flag_no_headers)
-        .delimiter(args.flag_delimiter)
-        .select(arg_column);
+        .delimiter(args.flag_delimiter);
 
     let mut rdr = rconf.simd_reader()?;
     let headers = rdr.byte_headers()?.clone();
-    let pivot_sel = rconf.selection(&headers)?;
+    let pivot_sel = rdr.select(&arg_columns)?;
     let mut program = PivotAggregationProgram::parse(&arg_expr, &headers, rconf.no_headers)?;
 
     let column_indices_used_in_aggregation = program.used_column_indices();
 
     if column_indices_used_in_aggregation
         .iter()
-        .any(|i| pivot_sel.contains(*i))
+        .any(|i| pivot_sel.contains(i))
     {
         Err("aggregation cannot work on the pivot column!")?;
     }
 
-    let mut disappearing_columns = pivot_sel.to_vec();
+    let mut disappearing_columns = pivot_sel.clone();
     disappearing_columns.extend(column_indices_used_in_aggregation);
 
-    let groupby_sel = if let Some(cols) = args.flag_groupby.as_ref() {
-        let sel = cols.selection(&headers, !rconf.no_headers)?;
+    let groupby_sel = if let Some(selector) = &args.flag_groupby {
+        let sel = rdr.select(selector)?;
 
-        if sel.iter().any(|i| disappearing_columns.contains(i)) {
+        if sel.iter().any(|i| disappearing_columns.contains(&i)) {
             Err(
                 "-g/--groupby cannot contain columns used to pivot or used in aggregation clause!",
             )?;
@@ -149,17 +147,20 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         sel
     } else {
-        Selection::without_indices(headers.len(), &disappearing_columns)
+        Selection::without(&disappearing_columns, headers.len())
     };
 
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
     let mut index: usize = 0;
-    let mut record = simd_csv::ByteRecord::new();
+    let mut record = ByteRecord::new();
 
     while rdr.read_byte_record(&mut record)? {
-        let group = groupby_sel.collect(&record);
-        let pivot = bstr::join(&args.flag_column_sep, pivot_sel.collect(&record));
+        let group = groupby_sel.select(&record).collect();
+        let pivot = bstr::join(
+            &args.flag_column_sep,
+            &pivot_sel.select(&record).collect::<ByteRecord>(),
+        );
 
         program.run_with_record(group, pivot, index, &record)?;
 
@@ -167,9 +168,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     if !rconf.no_headers {
-        let mut output_headers = groupby_sel
-            .select(&headers)
-            .collect::<simd_csv::ByteRecord>();
+        let mut output_headers = groupby_sel.select(&headers).collect::<ByteRecord>();
 
         for name in program.pivoted_column_names() {
             output_headers.push_field(name);

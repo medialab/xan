@@ -662,12 +662,11 @@ impl Config {
 
     pub fn lines(
         &self,
-        select: &Option<SelectedColumns>,
+        select: &Option<simd_csv::Selector>,
     ) -> CliResult<Box<dyn Iterator<Item = CliResult<String>>>> {
         if let Some(sel) = select {
             let mut csv_reader = self.simd_reader()?;
-            let headers = csv_reader.byte_headers()?;
-            let column_index = sel.single_selection(headers, !self.no_headers)?;
+            let column_index = csv_reader.select_one(sel)?;
 
             return Ok(Box::new(csv_reader.into_byte_records().map(
                 move |result| match result {

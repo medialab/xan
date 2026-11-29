@@ -5,7 +5,7 @@ use std::str;
 use colored::Colorize;
 use dlv_list::{Index, VecList};
 use phylacter::ByteKey;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selection, Selector};
 use transient_btree_index::{BtreeConfig, BtreeIndex};
 use unicode_width::UnicodeWidthStr;
 
@@ -15,7 +15,6 @@ use crate::collections::{
 };
 use crate::config::{Config, Delimiter};
 use crate::moonblade::ChooseProgram;
-use crate::select::{SelectedColumns, Selection};
 use crate::utils;
 
 static USAGE: &str = "
@@ -99,7 +98,7 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    flag_select: SelectedColumns,
+    flag_select: Selector,
     flag_check: bool,
     flag_no_headers: bool,
     flag_output: Option<String>,
@@ -166,12 +165,11 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconf = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.flag_select);
+        .no_headers(args.flag_no_headers);
 
     let mut rdr = rconf.simd_reader()?;
     let mut headers = rdr.byte_headers()?.clone();
-    let sel = rconf.selection(&headers)?;
+    let sel = rdr.select(&args.flag_select)?;
 
     if args.flag_check {
         if args.flag_flag.is_some() {

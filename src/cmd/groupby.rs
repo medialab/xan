@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
@@ -8,7 +8,6 @@ use crate::config::{Config, Delimiter};
 use crate::moonblade::{
     AggregationProgram, GroupAggregationProgram, GroupAlongColumnsAggregationProgram,
 };
-use crate::select::SelectedColumns;
 use crate::utils;
 
 static USAGE: &str = "
@@ -174,15 +173,15 @@ Common options:
 
 #[derive(Deserialize)]
 struct Args {
-    arg_columns: SelectedColumns,
+    arg_columns: Selector,
     arg_expression: String,
     arg_input: Option<String>,
     flag_no_headers: bool,
     flag_output: Option<String>,
     flag_delimiter: Option<Delimiter>,
-    flag_keep: Option<SelectedColumns>,
-    flag_along_cols: Option<SelectedColumns>,
-    flag_along_matrix: Option<SelectedColumns>,
+    flag_keep: Option<Selector>,
+    flag_along_cols: Option<Selector>,
+    flag_along_matrix: Option<Selector>,
     flag_total: Option<String>,
     flag_sorted: bool,
     flag_parallel: bool,
@@ -224,23 +223,22 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconf = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.arg_columns);
+        .no_headers(args.flag_no_headers);
 
     let mut rdr = rconf.simd_reader()?;
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
-    let headers = rdr.byte_headers()?;
+    let headers = rdr.byte_headers()?.clone();
 
-    let sel = rconf.selection(headers)?;
+    let sel = rdr.select(&args.arg_columns)?;
 
     let mut total_program_opt = args
         .flag_total
         .as_ref()
-        .map(|total| AggregationProgram::parse(total, headers, rconf.no_headers))
+        .map(|total| AggregationProgram::parse(total, &headers, rconf.no_headers))
         .transpose()?;
 
     // --along-cols
-    if let Some(selection) = args.flag_along_cols.take() {
+    if let Some(selector) = args.flag_along_cols.take() {
         if args.flag_sorted || args.flag_keep.is_some() {
             Err("-C/--along-cols does not work with -S/--sorted nor --keep!")?;
         }
@@ -249,20 +247,20 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             Err("-T/--total does work yet with -C/--along-cols!")?;
         }
 
-        let mut pivot_sel = selection.selection(headers, !rconf.no_headers)?;
+        let mut pivot_sel = rdr.select(&selector)?;
         pivot_sel.sort_and_dedup();
 
         let mut program = GroupAlongColumnsAggregationProgram::parse(
             &args.arg_expression,
-            headers,
+            &headers,
             rconf.no_headers,
             pivot_sel.len(),
         )?;
 
         if !rconf.no_headers {
-            let mut output_headers = sel.select(headers).collect::<ByteRecord>();
+            let mut output_headers = sel.select(&headers).collect::<ByteRecord>();
 
-            for name in pivot_sel.select(headers) {
+            for name in pivot_sel.select(&headers) {
                 output_headers.push_field(name);
             }
 
@@ -273,9 +271,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         let mut index: usize = 0;
 
         while rdr.read_byte_record(&mut record)? {
-            let group = sel.collect(&record);
+            let group = sel.select(&record).collect();
 
-            program.run_with_col_indices(group, index, pivot_sel.iter().copied(), &record)?;
+            program.run_with_col_indices(group, index, pivot_sel.iter(), &record)?;
 
             index += 1;
         }
@@ -283,19 +281,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         for result in program.into_byte_records(false) {
             let (group, group_record) = result?;
 
-            wtr.write_record(
-                group
-                    .iter()
-                    .map(|cell| cell.as_slice())
-                    .chain(group_record.iter()),
-            )?;
+            wtr.write_record(group.iter().chain(group_record.iter()))?;
         }
 
         return Ok(wtr.flush()?);
     }
 
     // --along-matrix
-    if let Some(selection) = args.flag_along_matrix.take() {
+    if let Some(selector) = args.flag_along_matrix.take() {
         if args.flag_sorted || args.flag_keep.is_some() {
             Err("--along-matrix does not work with -S/--sorted nor --keep!")?;
         }
@@ -304,17 +297,17 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             Err("-T/--total does work yet with -M/--along-matrix!")?;
         }
 
-        let mut matrix_sel = selection.selection(headers, !rconf.no_headers)?;
+        let mut matrix_sel = rdr.select(&selector)?;
         matrix_sel.sort_and_dedup();
 
         let mut program = GroupAggregationProgram::<ByteRecord>::parse(
             &args.arg_expression,
-            headers,
+            &headers,
             rconf.no_headers,
         )?;
 
         if !rconf.no_headers {
-            wtr.write_record(sel.select(headers).chain(program.headers()))?;
+            wtr.write_record(sel.select(&headers).chain(program.headers()))?;
         }
 
         let mut record = ByteRecord::new();
@@ -323,7 +316,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         while rdr.read_byte_record(&mut record)? {
             let group = sel.select(&record).collect();
 
-            program.run_with_col_indices(group, index, matrix_sel.iter().copied(), &record)?;
+            program.run_with_col_indices(group, index, matrix_sel.iter(), &record)?;
 
             index += 1;
         }
@@ -338,14 +331,13 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     // --keep, lol...
-    if let Some(selection) = args.flag_keep.take() {
-        let mut keep_sel = selection.selection(headers, !rconf.no_headers)?;
+    if let Some(selector) = args.flag_keep.take() {
+        let mut keep_sel = rdr.select(&selector)?;
         keep_sel.dedup();
 
         let addendum = keep_sel
             .iter()
-            .filter(|i| !sel.contains(**i))
-            .copied()
+            .filter(|i| !sel.contains(i))
             .map(|i| {
                 format!(
                     "first(col({})) as \"{}\"",
@@ -369,11 +361,11 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         }
 
         let mut program =
-            AggregationProgram::parse(&args.arg_expression, headers, rconf.no_headers)?;
+            AggregationProgram::parse(&args.arg_expression, &headers, rconf.no_headers)?;
         let mut current: Option<ByteRecord> = None;
 
         if !rconf.no_headers {
-            wtr.write_record(sel.select(headers).chain(program.headers()))?;
+            wtr.write_record(sel.select(&headers).chain(program.headers()))?;
         }
 
         let mut index: usize = 0;
@@ -406,24 +398,24 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         }
     } else {
         let mut program =
-            GroupAggregationProgram::parse(&args.arg_expression, headers, rconf.no_headers)?;
+            GroupAggregationProgram::parse(&args.arg_expression, &headers, rconf.no_headers)?;
 
         if !rconf.no_headers {
             if let Some(total_program) = &total_program_opt {
                 wtr.write_record(
-                    sel.select(headers)
+                    sel.select(&headers)
                         .chain(program.headers())
                         .chain(total_program.headers()),
                 )?;
             } else {
-                wtr.write_record(sel.select(headers).chain(program.headers()))?;
+                wtr.write_record(sel.select(&headers).chain(program.headers()))?;
             }
         }
 
         let mut index: usize = 0;
 
         while rdr.read_byte_record(&mut record)? {
-            let group = sel.collect(&record);
+            let group = sel.select(&record).collect::<ByteRecord>();
 
             program.run_with_record(group, index, &record)?;
 
@@ -445,17 +437,11 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 wtr.write_record(
                     group
                         .iter()
-                        .map(|cell| cell.as_slice())
                         .chain(group_record.iter())
                         .chain(total_record.iter()),
                 )?;
             } else {
-                wtr.write_record(
-                    group
-                        .iter()
-                        .map(|cell| cell.as_slice())
-                        .chain(group_record.iter()),
-                )?;
+                wtr.write_record(group.iter().chain(group_record.iter()))?;
             }
         }
     }

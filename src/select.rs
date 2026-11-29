@@ -905,14 +905,6 @@ impl Selection {
         self.iter().map(|i| &row[*i])
     }
 
-    pub fn collect<'a, 'b, T, O>(&'a self, row: &'b impl ops::Index<usize, Output = T>) -> Vec<O>
-    where
-        'a: 'b,
-        T: 'b + ?Sized + ToOwned<Owned = O>,
-    {
-        self.select(row).map(|f| f.to_owned()).collect()
-    }
-
     pub fn dedup(&mut self) {
         let mut new = Vec::new();
 
@@ -966,10 +958,6 @@ impl Selection {
 
     pub fn contains(&self, i: usize) -> bool {
         self.0.contains(&i)
-    }
-
-    pub fn subtract(&mut self, other: &Self) {
-        self.0.retain(|i| !other.contains(*i));
     }
 
     pub fn inverse(&self, alignment: usize) -> Self {

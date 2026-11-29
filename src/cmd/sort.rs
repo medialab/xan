@@ -7,13 +7,12 @@ use std::str;
 use bytesize::MB;
 use colored::Colorize;
 use rayon::slice::ParallelSliceMut;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
 use crate::cmd::merge::{MergeHeap, MergeHeapComparator};
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 use self::Number::{Float, Int};
@@ -110,7 +109,7 @@ Common options:
 struct Args {
     arg_input: Option<String>,
     flag_check: bool,
-    flag_select: SelectedColumns,
+    flag_select: Selector,
     flag_numeric: bool,
     flag_reverse: bool,
     flag_count: Option<String>,
@@ -133,8 +132,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let reverse = args.flag_reverse;
     let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.flag_select);
+        .no_headers(args.flag_no_headers);
 
     let modes = args.flag_check as u8 + args.flag_cells as u8 + args.flag_columns as u8;
 
@@ -151,7 +149,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut rdr = rconfig.simd_reader()?;
 
     let mut headers = rdr.byte_headers()?.clone();
-    let mut sel = rconfig.selection(&headers)?;
+    let mut sel = rdr.select(&args.flag_select)?;
     sel.dedup();
 
     // Checking order
@@ -282,7 +280,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             wtr.write_byte_record(&headers)?;
         }
 
-        let mask = sel.indexed_mask(headers.len());
+        let mask = sel.indexed_mask();
 
         let mut record = ByteRecord::new();
         let mut output_record = ByteRecord::new();
@@ -346,10 +344,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         let mut record = ByteRecord::new();
 
-        let mut argsort = sel
-            .select(&headers)
-            .zip(sel.iter().copied())
-            .collect::<Vec<_>>();
+        let mut argsort = sel.select(&headers).zip(sel.iter()).collect::<Vec<_>>();
 
         if args.flag_reverse {
             argsort.sort_by(|a, b| b.cmp(a));
@@ -361,7 +356,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         let mut j: usize = 0;
 
         for i in 0..headers.len() {
-            if sel.contains(i) {
+            if sel.contains(&i) {
                 reordering.push(argsort[j].1);
                 j += 1;
             } else {

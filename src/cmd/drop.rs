@@ -1,6 +1,7 @@
+use simd_csv::Selector;
+
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 static USAGE: &str = "
@@ -25,7 +26,7 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    arg_selection: SelectedColumns,
+    arg_selection: Selector,
     flag_output: Option<String>,
     flag_no_headers: bool,
     flag_delimiter: Option<Delimiter>,
@@ -38,14 +39,13 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.arg_selection);
+        .no_headers(args.flag_no_headers);
 
     let mut rdr = rconfig.simd_zero_copy_reader()?;
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
+    let sel = rdr.select(&args.arg_selection)?;
     let headers = rdr.byte_headers()?;
-    let sel = rconfig.selection(headers)?;
 
     if sel.is_empty() {
         Err("cannot drop all the columns!")?;
@@ -56,7 +56,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     while let Some(record) = rdr.read_byte_record()? {
-        wtr.write_zero_copy_byte_record_indices(rconfig.delimiter, &record, &sel)?;
+        wtr.write_zero_copy_byte_record_indices(rconfig.delimiter, &record, sel.as_slice())?;
     }
 
     Ok(wtr.flush()?)

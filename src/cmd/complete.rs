@@ -3,13 +3,12 @@ use std::str;
 
 use bstr::BStr;
 use jiff::Unit;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::collections::{MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
 use crate::scales::{Extent, ExtentBuilder};
-use crate::select::SelectedColumns;
 use crate::temporal;
 use crate::utils;
 
@@ -77,7 +76,7 @@ Common options:
 
 #[derive(Deserialize, Debug)]
 struct Args {
-    arg_column: SelectedColumns,
+    arg_column: Selector,
     arg_input: Option<String>,
     flag_min: Option<String>,
     flag_max: Option<String>,
@@ -88,7 +87,7 @@ struct Args {
     flag_dates: bool,
     flag_sorted: bool,
     flag_reverse: bool,
-    flag_groupby: Option<SelectedColumns>,
+    flag_groupby: Option<Selector>,
 }
 
 impl Args {
@@ -246,6 +245,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     if let Some(m) = min {
         extent_builder.clamp_min(m);
     }
+
     if let Some(m) = max {
         extent_builder.clamp_max(m);
     }
@@ -253,11 +253,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     // Will be equal to None if either min or max is not specified.
     // If both min and max are specified, then when processing the input values,
     // there will be no need to found the extreme values of the input range.
-    let mut extent: Option<Extent<Value>> = extent_builder.clone().build();
+    let mut extent: Option<Extent<Value>> = extent_builder.build();
 
     let rconf = Config::new(&args.arg_input)
         .no_headers(args.flag_no_headers)
-        .select(args.arg_column.clone())
         .delimiter(args.flag_delimiter);
 
     let mut wtr_opt = (!(args.flag_check))
@@ -269,17 +268,17 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut rdr = rconf.simd_reader()?;
     let headers = rdr.byte_headers()?.clone();
 
-    let column_to_complete_index = rconf.single_selection(&headers)?;
+    let column_to_complete_index = rdr.select_one(&args.arg_column)?;
 
     let groupby_sel_opt = args
         .flag_groupby
         .as_ref()
-        .map(|sel| sel.selection(&headers, !rconf.no_headers))
+        .map(|sel| rdr.select(sel))
         .transpose()?;
 
-    let groupby_mask_opt = groupby_sel_opt.as_ref().map(|sel| sel.mask(headers.len()));
+    let groupby_mask_opt = groupby_sel_opt.as_ref().map(|sel| sel.mask());
 
-    if matches!(&groupby_sel_opt, Some(sel) if sel.contains(column_to_complete_index)) {
+    if matches!(&groupby_sel_opt, Some(sel) if sel.contains(&column_to_complete_index)) {
         Err("Cannot complete a column that is also used in --groupby!")?;
     }
 
@@ -297,7 +296,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     if !args.flag_sorted {
         // Collecting records per group
         if let Some(flag_groupby) = &args.flag_groupby {
-            let group_sel = flag_groupby.selection(&headers, !args.flag_no_headers)?;
+            let group_sel = rdr.select(flag_groupby)?;
+
             while rdr.read_byte_record(&mut record)? {
                 let value: Value = args.new_value(&record[column_to_complete_index])?;
                 check_type(&mut expected_value_type, value.as_type())?;

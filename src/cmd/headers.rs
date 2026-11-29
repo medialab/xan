@@ -62,7 +62,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let args: Args = utils::get_args(USAGE, argv)?;
     args.flag_color.apply();
 
-    let configs = utils::many_configs(&args.arg_input, args.flag_delimiter, true, None)?;
+    let configs = utils::many_configs(&args.arg_input, args.flag_delimiter, true)?;
 
     let mut headers_per_input: Vec<Vec<String>> = Vec::with_capacity(configs.len());
 

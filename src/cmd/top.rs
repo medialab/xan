@@ -3,13 +3,12 @@ use std::num::NonZeroUsize;
 
 use ordered_float::NotNan;
 use phylacter::{ByteKey, TopKHeapMapWithTies, cmp::MaybeReverse};
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
 use crate::collections::{MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -121,13 +120,13 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    arg_column: SelectedColumns,
+    arg_column: Selector,
     flag_no_headers: bool,
     flag_output: Option<String>,
     flag_delimiter: Option<Delimiter>,
     flag_limit: NonZeroUsize,
     flag_reverse: bool,
-    flag_groupby: Option<SelectedColumns>,
+    flag_groupby: Option<Selector>,
     flag_sorted: bool,
     flag_rank: Option<String>,
     flag_ties: bool,
@@ -149,17 +148,16 @@ impl Args {
 fn run_impl<const REVERSE: bool>(args: Args) -> CliResult<()> {
     let rconf = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.arg_column.clone());
+        .no_headers(args.flag_no_headers);
 
     let mut rdr = rconf.simd_reader()?;
-    let headers = rdr.byte_headers()?;
-    let score_column = rconf.single_selection(headers)?;
+    let headers = rdr.byte_headers()?.clone();
+    let score_column = rdr.select_one(&args.arg_column)?;
 
     let groupby_sel_opt = args
         .flag_groupby
         .as_ref()
-        .map(|cols| cols.selection(headers, !rconf.no_headers))
+        .map(|cols| rdr.select(cols))
         .transpose()?;
 
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
@@ -168,7 +166,7 @@ fn run_impl<const REVERSE: bool>(args: Args) -> CliResult<()> {
         if let Some(name) = &args.flag_rank {
             wtr.write_record(once(name.as_bytes()).chain(headers.iter()))?;
         } else {
-            wtr.write_byte_record(headers)?;
+            wtr.write_byte_record(&headers)?;
         }
     }
 

@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 
 use bstr::ByteSlice;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
@@ -9,7 +9,6 @@ use crate::collections::{
     ApproxCounterAlgorithm, Counter, CounterSpec, MRUIndexMap, new_mru_index_map,
 };
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 type GroupKey = ByteRecord;
@@ -95,7 +94,7 @@ Common options:
 #[derive(Clone, Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    flag_select: SelectedColumns,
+    flag_select: Selector,
     flag_sep: Option<String>,
     flag_all: bool,
     flag_limit: usize,
@@ -107,7 +106,7 @@ struct Args {
     flag_delimiter: Option<Delimiter>,
     flag_parallel: bool,
     flag_threads: Option<NonZeroUsize>,
-    flag_groupby: Option<SelectedColumns>,
+    flag_groupby: Option<Selector>,
     flag_no_limit_we_reach_for_the_sky: bool,
 }
 
@@ -168,8 +167,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconf = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.flag_select);
+        .no_headers(args.flag_no_headers);
 
     if let Some(sep) = args.flag_sep.as_ref() {
         if sep.as_bytes() == [rconf.quote] {
@@ -181,10 +179,11 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
     let headers = rdr.byte_headers()?.clone();
-    let mut sel = rconf.selection(&headers)?;
+    let mut sel = rdr.select(&args.flag_select)?;
     let groupby_sel_opt = args
         .flag_groupby
-        .map(|cols| cols.selection(&headers, !rconf.no_headers))
+        .as_ref()
+        .map(|cols| rdr.select(cols))
         .transpose()?;
 
     // No need to consider the grouping column when counting frequencies
@@ -244,7 +243,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         while let Some(record) = rdr.read_byte_record()? {
             let group: ByteRecord = groupby_sel
                 .iter()
-                .map(|i| record.unescape(*i).unwrap().into_owned())
+                .map(|i| record.unescape(i).unwrap().into_owned())
                 .collect();
 
             let fields_to_counter = groups_to_fields_to_counter.insert_with(group, || {
@@ -257,7 +256,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 list
             });
 
-            for (i, cell) in sel.iter().map(|i| record.unquote(*i).unwrap()).enumerate() {
+            for (i, cell) in sel.iter().map(|i| record.unquote(i).unwrap()).enumerate() {
                 if let Some(sep) = &args.flag_sep {
                     for sub_cell in cell.split_str(sep) {
                         let sub_cell = match coerce_cell(sub_cell, args.flag_no_extra) {
@@ -345,7 +344,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         while let Some(record) = rdr.read_byte_record()? {
             for (cell, counter) in sel
                 .iter()
-                .map(|i| record.unquote(*i).unwrap())
+                .map(|i| record.unquote(i).unwrap())
                 .zip(fields.iter_mut())
             {
                 if let Some(sep) = &args.flag_sep {

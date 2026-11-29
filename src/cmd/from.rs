@@ -11,14 +11,13 @@ use flate2::read::MultiGzDecoder;
 use jiff::civil::{DateTime, Time};
 use pariter::IteratorExt;
 use serde_json::{Map, Value};
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliError;
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
 use crate::json::{GetPathOwned, JSONTabularizer, fill_record_from_tape_value};
 use crate::moonblade::Path as JSONPath;
-use crate::select::SelectedColumns;
 use crate::serialize::AmortizedSerializer;
 use crate::utils::{self, ChunksIteratorExt};
 
@@ -222,7 +221,7 @@ struct Args {
     flag_parallel: bool,
     flag_threads: Option<NonZeroUsize>,
     flag_chunk_size: NonZeroUsize,
-    flag_select: Option<SelectedColumns>,
+    flag_select: Option<Selector>,
     flag_row_group_index: Option<usize>,
     flag_output_delimiter: Option<Delimiter>,
 }
@@ -778,7 +777,7 @@ impl Args {
         let mut sel_opt = self
             .flag_select
             .as_ref()
-            .map(|sel| sel.selection(&headers, true))
+            .map(|sel| sel.select(&headers, true))
             .transpose()?;
 
         if let Some(sel) = &mut sel_opt {
@@ -787,7 +786,7 @@ impl Args {
         }
 
         let projection = sel_opt
-            .map(|sel| reader.project(&sel.iter().copied().collect::<Vec<_>>()))
+            .map(|sel| reader.project(sel.as_slice()))
             .transpose()?;
 
         let mut wtr = self.writer()?;
