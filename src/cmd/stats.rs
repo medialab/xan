@@ -14,7 +14,7 @@ use crate::cmd::parallel::Args as ParallelArgs;
 use crate::cmd::plot::Aggregation;
 use crate::cmd::plot::Granularity;
 use crate::cmd::spark::{Series, SparklineRendererOptions};
-use crate::collections::{ClusteredInsertHashmap, Counter, CounterSpec};
+use crate::collections::{Counter, CounterSpec, MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
 use crate::moonblade::{DynamicNumber, Stats, TemporalExtent, Welford};
 use crate::scales::{Extent, ExtentBuilder, HistogramBuilder, Scale, ScaleType, sturges};
@@ -973,8 +973,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         wtr.write_byte_record(&record)?;
 
-        let mut groups: ClusteredInsertHashmap<ByteRecord, Vec<Stats>> =
-            ClusteredInsertHashmap::new();
+        let mut groups: MRUIndexMap<ByteRecord, Vec<Stats>> = new_mru_index_map();
 
         while rdr.read_byte_record(&mut record)? {
             let group_key = gsel.select(&record).collect();

@@ -18,7 +18,7 @@ use crate::CliResult;
 use crate::cmd::heatmap::CramMode;
 use crate::cmd::plot::{Aggregation, Granularity};
 use crate::cmd::stats::linear_time_median;
-use crate::collections::{ClusteredInsertHashmap, IndexMap, new_index_map};
+use crate::collections::{IndexMap, MRUIndexMap, new_index_map, new_mru_index_map};
 use crate::config::{Config, Delimiter};
 use crate::moonblade::{TemporalExtent, Welford};
 use crate::scales::{Extent, ExtentBuilder, GradientName, HistogramBuilder, Scale, ScaleType};
@@ -1210,12 +1210,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         .map(|s| s.selection(&headers, !rconf.no_headers))
         .transpose()?;
 
-    let groupby_opt: Option<(Selection, ClusteredInsertHashmap<ByteRecord, Series>)> = args
+    let groupby_opt: Option<(Selection, MRUIndexMap<ByteRecord, Series>)> = args
         .flag_groupby
         .as_ref()
         .map(|s| s.selection(&headers, !rconf.no_headers))
         .transpose()?
-        .map(|s| (s, ClusteredInsertHashmap::new()));
+        .map(|s| (s, new_mru_index_map()));
 
     if groupby_opt.is_some() && sel_opt.as_ref().map(|s| s.len()).unwrap_or(1) > 1 {
         Err("only one value column must be selected when using -g/--groupby!")?;

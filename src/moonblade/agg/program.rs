@@ -11,7 +11,9 @@ use super::aggregators::{
     Frequencies, GeometricMeanWelford, HarmonicMeanWelford, Last, LexicographicExtent, MedianType,
     Numbers, NumericExtent, RMSWelford, Sum, TemporalExtent, Type, Types, Values, Welford,
 };
-use crate::collections::{ClusteredInsertHashmap, IndexMap, new_index_map};
+use crate::collections::{
+    IndexMap, MRUIndexMap, mru_map::Entry as MRUEntry, new_index_map, new_mru_index_map,
+};
 use crate::moonblade::error::{ConcretizationError, EvaluationError, SpecifiedEvaluationError};
 use crate::moonblade::interpreter::{ConcreteExpr, EvaluationContext, concretize_expression};
 use crate::moonblade::parser::{Aggregations, parse_aggregations};
@@ -1459,7 +1461,7 @@ impl AggregationProgram {
 #[derive(Debug, Clone)]
 pub struct GroupAggregationProgram<K> {
     planner: ConcreteAggregationPlanner,
-    groups: ClusteredInsertHashmap<K, Vec<CompositeAggregator>>,
+    groups: MRUIndexMap<K, Vec<CompositeAggregator>>,
     headers_index: HeadersIndex,
 }
 
@@ -1475,24 +1477,25 @@ impl<K: Eq + Hash> GroupAggregationProgram<K> {
 
         Ok(Self {
             planner,
-            groups: ClusteredInsertHashmap::new(),
+            groups: new_mru_index_map(),
             headers_index,
         })
     }
 
     pub fn merge(&mut self, other: Self) {
         for (key, other_aggregators) in other.groups.into_iter() {
-            self.groups.insert_or_update_with(
-                key,
-                other_aggregators,
-                |self_aggregators, other_aggregators| {
+            match self.groups.entry(key) {
+                MRUEntry::Occupied(mut entry) => {
                     for (self_aggregator, other_aggregator) in
-                        self_aggregators.iter_mut().zip(other_aggregators)
+                        entry.get_mut().iter_mut().zip(other_aggregators)
                     {
                         self_aggregator.merge(other_aggregator);
                     }
-                },
-            );
+                }
+                MRUEntry::Vacant(entry) => {
+                    entry.insert(other_aggregators);
+                }
+            };
         }
     }
 
@@ -1710,7 +1713,7 @@ impl PivotAggregationProgram {
 pub struct GroupAlongColumnsAggregationProgram {
     planner: ConcreteAggregationPlanner,
     cols: usize,
-    groups: ClusteredInsertHashmap<GroupKey, Vec<CompositeAggregator>>,
+    groups: MRUIndexMap<GroupKey, Vec<CompositeAggregator>>,
     headers_index: HeadersIndex,
 }
 
@@ -1736,7 +1739,7 @@ impl GroupAlongColumnsAggregationProgram {
         Ok(Self {
             planner,
             cols,
-            groups: ClusteredInsertHashmap::new(),
+            groups: new_mru_index_map(),
             headers_index,
         })
     }

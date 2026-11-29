@@ -1,9 +1,7 @@
-mod clustered_insert_hashmap;
 mod context_buffer;
 mod counter;
 mod incremental_id;
 
-pub use clustered_insert_hashmap::ClusteredInsertHashmap;
 pub use context_buffer::ContextBuffer;
 pub use counter::{ApproxCounterAlgorithm, Counter, CounterSpec};
 pub use incremental_id::IncrementalId;
@@ -34,4 +32,8 @@ pub fn new_mru_index_map<K, V>() -> MRUIndexMap<K, V> {
 
 pub mod index_map {
     pub use indexmap::map::Entry;
+}
+
+pub mod mru_map {
+    pub use phylacter::mru_map::Entry;
 }

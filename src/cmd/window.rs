@@ -3,7 +3,7 @@ use phylacter::ByteKey;
 use simd_csv::ByteRecord;
 
 use crate::CliResult;
-use crate::collections::ClusteredInsertHashmap;
+use crate::collections::{MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
 use crate::moonblade::{WindowAggregationArray, WindowAggregationProgram};
 use crate::select::{SelectedColumns, Selection};
@@ -38,10 +38,19 @@ fn build_along_columns_record(
     }
 }
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 struct Groups {
-    map: ClusteredInsertHashmap<ByteKey, Vec<usize>>,
+    map: MRUIndexMap<ByteKey, Vec<usize>>,
     dense: Vec<ByteRecord>,
+}
+
+impl Default for Groups {
+    fn default() -> Self {
+        Self {
+            map: new_mru_index_map(),
+            dense: Vec::new(),
+        }
+    }
 }
 
 impl Groups {

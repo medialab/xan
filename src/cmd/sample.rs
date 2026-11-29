@@ -9,8 +9,8 @@ use simd_csv::ByteRecord;
 
 use crate::CliError;
 use crate::CliResult;
-use crate::collections::ClusteredInsertHashmap;
 use crate::collections::HashMap;
+use crate::collections::{MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
 use crate::select::SelectedColumns;
 use crate::utils;
@@ -234,8 +234,7 @@ impl Args {
             .unwrap()
             .selection(rdr.byte_headers()?, has_headers)?;
 
-        let mut global_reservoir: ClusteredInsertHashmap<ByteKey, GroupReservoir> =
-            ClusteredInsertHashmap::new();
+        let mut global_reservoir: MRUIndexMap<ByteKey, GroupReservoir> = new_mru_index_map();
 
         let mut rng = self.rng();
 
@@ -351,8 +350,8 @@ impl Args {
             .unwrap()
             .single_selection(rdr.byte_headers()?, has_headers)?;
 
-        let mut global_reservoir: ClusteredInsertHashmap<ByteKey, BinaryHeap<WeightedRow>> =
-            ClusteredInsertHashmap::new();
+        let mut global_reservoir: MRUIndexMap<ByteKey, BinaryHeap<WeightedRow>> =
+            new_mru_index_map();
 
         for result in rdr.byte_records() {
             let record = result?;

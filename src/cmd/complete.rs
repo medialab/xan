@@ -6,7 +6,7 @@ use jiff::Unit;
 use simd_csv::ByteRecord;
 
 use crate::CliResult;
-use crate::collections::ClusteredInsertHashmap;
+use crate::collections::{MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
 use crate::scales::{Extent, ExtentBuilder};
 use crate::select::SelectedColumns;
@@ -292,8 +292,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut record = ByteRecord::new();
 
     // reading records and grouping them if needed
-    let mut records_per_group: ClusteredInsertHashmap<ByteRecord, Vec<ByteRecord>> =
-        ClusteredInsertHashmap::new();
+    let mut records_per_group: MRUIndexMap<ByteRecord, Vec<ByteRecord>> = new_mru_index_map();
 
     if !args.flag_sorted {
         // Collecting records per group

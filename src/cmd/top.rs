@@ -7,7 +7,7 @@ use simd_csv::ByteRecord;
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
-use crate::collections::ClusteredInsertHashmap;
+use crate::collections::{MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
 use crate::select::SelectedColumns;
 use crate::utils;
@@ -227,10 +227,10 @@ fn run_impl<const REVERSE: bool>(args: Args) -> CliResult<()> {
 
             flush(&mut heap, &mut buffer)?;
         } else {
-            let mut groups: ClusteredInsertHashmap<
+            let mut groups: MRUIndexMap<
                 ByteKey,
                 TopKHeapMapWithTies<MaybeReverse<Value, REVERSE>, ByteRecord>,
-            > = ClusteredInsertHashmap::new();
+            > = new_mru_index_map();
 
             while rdr.read_byte_record(&mut record)? {
                 if let Some(score) = args.new_value(&record[score_column]) {

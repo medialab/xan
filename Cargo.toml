@@ -110,7 +110,7 @@ pariter = "0.6.0"
 parquet = { version = "60.0.0", default-features = false, features = ["flate2-zlib-rs", "brotli", "snap", "zstd", "lz4", "json", "simdutf8"]}
 pest = "2.9.1"
 pest_derive = "2.9.1"
-phylacter = { path = "../phylacter", features = ["serde"]}
+phylacter = { version = "0.5.0", features = ["serde"]}
 py_literal = "0.4.0"
 quick-xml = "0.42.0"
 rand = "0.10.2"

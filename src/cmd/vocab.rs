@@ -15,8 +15,9 @@ use simd_csv::ByteRecord;
 
 use crate::CliError;
 use crate::CliResult;
-use crate::collections::ClusteredInsertHashmap;
-use crate::collections::{HashMap, hash_map::Entry};
+use crate::collections::{
+    HashMap, MRUIndexMap, hash_map::Entry, mru_map::Entry as MRUEntry, new_mru_index_map,
+};
 use crate::config::{Config, Delimiter};
 use crate::select::SelectedColumns;
 use crate::utils;
@@ -279,8 +280,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         match (&args.flag_sep, &doc_sel, args.flag_window) {
             // Separator or not, doc column, bag-of-words model
             (_, Some(sel), None) => {
-                let mut doc_tokens: ClusteredInsertHashmap<Document, Vec<Rc<TokenRef>>> =
-                    ClusteredInsertHashmap::new();
+                let mut doc_tokens: MRUIndexMap<Document, Vec<Rc<TokenRef>>> = new_mru_index_map();
 
                 while rdr.read_byte_record(&mut record)? {
                     let doc = sel.select(&record).collect();
@@ -683,17 +683,22 @@ impl DocumentStats {
     }
 }
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 struct Vocabulary {
     token_ids: HashMap<Token, TokenID>,
     tokens: Vec<TokenStats>,
     token_count: usize,
-    documents: ClusteredInsertHashmap<Document, DocumentStats>,
+    documents: MRUIndexMap<Document, DocumentStats>,
 }
 
 impl Vocabulary {
     fn new() -> Self {
-        Self::default()
+        Self {
+            token_ids: HashMap::new(),
+            tokens: Vec::new(),
+            token_count: 0,
+            documents: new_mru_index_map(),
+        }
     }
 
     fn doc_count(&self) -> usize {
@@ -726,10 +731,20 @@ impl Vocabulary {
         let token_stats = &mut self.tokens[token_id];
         token_stats.gf += 1;
 
-        let (doc_was_inserted, doc_stats) = self
-            .documents
-            .checked_insert_with(document, DocumentStats::new);
-        let token_was_added = doc_stats.add(token_id);
+        let token_was_added;
+
+        let doc_was_inserted = match self.documents.entry(document) {
+            MRUEntry::Occupied(mut entry) => {
+                token_was_added = entry.get_mut().add(token_id);
+                false
+            }
+            MRUEntry::Vacant(entry) => {
+                let mut stats = DocumentStats::new();
+                token_was_added = stats.add(token_id);
+                entry.insert(stats);
+                true
+            }
+        };
 
         if token_was_added || doc_was_inserted {
             token_stats.df += 1;
@@ -1100,7 +1115,7 @@ fn compute_g2(x: usize, y: usize, xy: usize, n: usize) -> f64 {
 struct CooccurrenceTokenEntry {
     token: Rc<TokenRef>,
     gcf: usize,
-    cooc: ClusteredInsertHashmap<TokenID, usize>,
+    cooc: MRUIndexMap<TokenID, usize>,
 }
 
 impl CooccurrenceTokenEntry {
@@ -1108,7 +1123,7 @@ impl CooccurrenceTokenEntry {
         Self {
             token,
             gcf: 0,
-            cooc: ClusteredInsertHashmap::new(),
+            cooc: new_mru_index_map(),
         }
     }
 }
