@@ -57,9 +57,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let sel = rdr.select(&args.flag_select)?;
     let mask = sel.mask();
 
-    if !rconf.no_headers {
-        wtr.write_byte_record(rdr.byte_headers()?)?;
-    }
+    rdr.write_headers(&mut wtr)?;
 
     let mut record = ByteRecord::new();
     let mut current: Option<ByteKey> = None;
