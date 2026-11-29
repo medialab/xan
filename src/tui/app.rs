@@ -42,7 +42,7 @@ impl ViewApp {
             }
         }
         let viewstyle = style.unwrap_or(&CLASSIC_VIEWSTYLE);
-        let scroll_table = ScrollTable::new(headers, rows, cols, &viewstyle.scroll_table, frame, hide_headers);
+        let scroll_table = ScrollTable::new(headers, rows, cols, &viewstyle.scroll_table, frame, hide_headers, all_records);
         Self { name, scroll_table, show_info: false, all_records, hide_headers, hide_index, quit: false }
     }
 

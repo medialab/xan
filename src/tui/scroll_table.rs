@@ -27,6 +27,7 @@ pub struct ScrollTable {
     style: &'static ScrollTableStyle,
     frame: FrameTheme,
     hide_headers: bool,
+    all_records: bool,
 }
 
 impl ScrollTable {
@@ -37,6 +38,7 @@ impl ScrollTable {
         style: &'static ScrollTableStyle,
         frame: FrameTheme,
         hide_headers: bool,
+        all_records: bool,
     ) -> Self {
         let body_size = Size::new(0, rows.len() as u16);
         let mut table = Self {
@@ -52,6 +54,7 @@ impl ScrollTable {
             frame,
             frozen: None,
             hide_headers,
+            all_records,
         };
         table.update_cum_sum();
         table.update_body_width();
@@ -131,6 +134,15 @@ impl ScrollTable {
 
     pub fn selected_row(&self) -> Option<usize> {
         self.table_state.selected()
+    }
+
+    #[inline]
+    pub fn last_row(&self) -> usize {
+        if self.all_records {
+            self.n_rows() - 1
+        } else {
+            self.n_rows() - 2 // "..."-row
+        }
     }
 
     pub fn body_size(&self) -> Size {
@@ -244,7 +256,7 @@ impl ScrollTable {
     }
 
     fn select_col(&mut self, s: usize) {
-        let last = self.n_cols().saturating_sub(1);
+        let last: usize = self.n_cols().saturating_sub(1);
         self.table_state.select_column(Some(s.min(last)));
     }
 
@@ -387,7 +399,10 @@ impl ScrollTable {
             if self.last_row_view(off_y) < selected as u16 {
                 self.scroll_state.scroll_down();
             }
-            self.table_state.scroll_down_by(1);
+
+            if selected < self.last_row() {
+                self.table_state.scroll_down_by(1);
+            }
         }
     }
 
@@ -398,7 +413,12 @@ impl ScrollTable {
     }
 
     pub fn scroll_page_down(&mut self) {
-        self.table_state.scroll_down_by(self.viewport.height);
+        let diff = (self.last_row() - self.table_state.selected().unwrap()) as u16;
+        if  diff < self.viewport.height {
+            self.table_state.scroll_down_by(diff);
+        } else {
+            self.table_state.scroll_down_by(self.viewport.height);
+        }
         self.scroll_state.scroll_page_down();
         self.scroll_state.scroll_down();
     }
@@ -409,7 +429,7 @@ impl ScrollTable {
     }
 
     pub fn scroll_to_bottom(&mut self) {
-        self.table_state.select(Some(self.n_rows() - 1));
+        self.table_state.select(Some(self.last_row()));
         self.scroll_state.scroll_to_bottom();
     }
 
