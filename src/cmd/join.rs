@@ -2,19 +2,19 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::io::{self, Write};
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use ahash::RandomState;
 use aho_corasick::AhoCorasick;
 use bstr::ByteSlice;
 use pariter::IteratorExt;
-use phylacter::ByteKey;
+use phylacter::{ByteKey, LinkedMultiHashMap};
 use regex::bytes::{RegexSet, RegexSetBuilder};
 use simd_csv::{ByteRecord, Writer};
 
 use crate::CliResult;
 use crate::cmd::sort::{iter_cmp, iter_cmp_num};
-use crate::collections::{HashMap, HashSet, hash_map::Entry};
+use crate::collections::HashSet;
 use crate::config::{Config, Delimiter};
 use crate::select::{SelectedColumns, Selection};
 use crate::urls::LRUTrieMultiMap;
@@ -87,7 +87,6 @@ fn get_padding(len: usize) -> ByteRecord {
 struct IndexNode {
     record: ByteRecord,
     written: bool,
-    next: Option<NonZeroUsize>,
 }
 
 impl IndexNode {
@@ -95,7 +94,6 @@ impl IndexNode {
         Self {
             record,
             written: false,
-            next: None,
         }
     }
 }
@@ -108,8 +106,7 @@ impl IndexNode {
 struct Index {
     case_insensitive: bool,
     nulls: bool,
-    map: HashMap<ByteKey, (usize, usize)>,
-    nodes: Vec<IndexNode>,
+    map: LinkedMultiHashMap<ByteKey, IndexNode, RandomState>,
 }
 
 impl Index {
@@ -117,8 +114,7 @@ impl Index {
         Self {
             case_insensitive,
             nulls,
-            map: HashMap::new(),
-            nodes: Vec::new(),
+            map: LinkedMultiHashMap::with_hasher(RandomState::new()),
         }
     }
 
@@ -146,21 +142,7 @@ impl Index {
             return;
         }
 
-        let next_id = self.nodes.len() + 1;
-
-        match self.map.entry(key) {
-            Entry::Occupied(mut entry) => {
-                let (_, tail) = entry.get_mut();
-                let new_node = IndexNode::new(record);
-                self.nodes[*tail - 1].next = Some(NonZeroUsize::new(next_id).unwrap());
-                *tail = next_id;
-                self.nodes.push(new_node);
-            }
-            Entry::Vacant(entry) => {
-                entry.insert((next_id, next_id));
-                self.nodes.push(IndexNode::new(record));
-            }
-        };
+        self.map.insert(key, IndexNode::new(record));
     }
 
     fn for_each_node_mut<F, E>(
@@ -172,26 +154,21 @@ impl Index {
     where
         F: FnMut(&mut IndexNode) -> Result<(), E>,
     {
-        let mut is_match = false;
         let key = get_row_key(sel, record, self.case_insensitive);
 
         if !self.nulls && sel.select(record).all(|c| c.is_empty()) {
-            return Ok(is_match);
+            return Ok(false);
         }
 
-        if let Some((i, _)) = self.map.get(&key) {
-            is_match = true;
-            let mut current_node = &mut self.nodes[i - 1];
-
-            callback(current_node)?;
-
-            while let Some(previous_index) = current_node.next {
-                current_node = &mut self.nodes[previous_index.get() - 1];
-                callback(current_node)?;
+        Ok(if let Some(iter) = self.map.get_iter_mut(&key) {
+            for node in iter {
+                callback(node)?;
             }
-        }
 
-        Ok(is_match)
+            true
+        } else {
+            false
+        })
     }
 
     fn for_each_record<F, E>(
@@ -203,11 +180,25 @@ impl Index {
     where
         F: FnMut(&ByteRecord) -> Result<(), E>,
     {
-        self.for_each_node_mut(sel, record, |node| callback(&node.record))
+        let key = get_row_key(sel, record, self.case_insensitive);
+
+        if !self.nulls && sel.select(record).all(|c| c.is_empty()) {
+            return Ok(false);
+        }
+
+        Ok(if let Some(iter) = self.map.get_iter(&key) {
+            for node in iter {
+                callback(&node.record)?;
+            }
+
+            true
+        } else {
+            false
+        })
     }
 
     fn records_not_written(&self) -> impl Iterator<Item = &ByteRecord> {
-        self.nodes.iter().filter_map(|node| {
+        self.map.values().filter_map(|node| {
             if !node.written {
                 Some(&node.record)
             } else {
