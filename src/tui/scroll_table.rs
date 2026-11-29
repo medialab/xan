@@ -661,7 +661,104 @@ pub fn draw(frame: &mut Frame, table: &mut ScrollTable, outer: Rect) {
         draw_frozen(frame, frozen_col, table, left);
     }
 
-    draw_junctions(frame.buffer_mut(), table, outer, left, right, off.x);
+    let edges = table_edges(table, right, body_area, off);
+    draw_junctions(frame.buffer_mut(), table, outer, left, right, off.x, edges);
+    draw_table_edges(frame.buffer_mut(), table, outer, left, right, body_area, off.x, edges);
+}
+
+/// Edges closing the table on the right (x) and at the bottom (y) when it
+/// does not fill the available space. Only drawn with external borders.
+#[derive(Debug, Clone, Copy, Default)]
+struct TableEdges {
+    x: Option<u16>,
+    y: Option<u16>,
+}
+
+fn table_edges(table: &ScrollTable, right: Rect, body_area: Rect, off: Position) -> TableEdges {
+    if !table.frame.external_borders {
+        return TableEdges::default();
+    }
+
+    // last column of `right` is taken by the vertical scrollbar
+    let right_end = right.right().saturating_sub(1) as usize;
+    let x = (table.n_cols() > 0)
+        .then(|| {
+            let w = table.body_size.width as usize + table.frame.padding;
+            right.x as usize + w.saturating_sub(off.x as usize)
+        })
+        .filter(|&x| x < right_end)
+        .map(|x| x as u16);
+
+    // last row of `body_area` is taken by the horizontal scrollbar
+    let body_bottom = body_area.bottom().saturating_sub(1) as usize;
+    let y = Some(body_area.y as usize + table.n_rows().saturating_sub(off.y as usize))
+        .filter(|&y| y < body_bottom)
+        .map(|y| y as u16);
+
+    TableEdges { x, y }
+}
+
+fn draw_table_edges(
+    buf: &mut Buffer,
+    table: &ScrollTable,
+    outer: Rect,
+    left: Rect,
+    right: Rect,
+    body_area: Rect,
+    off_x: u16,
+    edges: TableEdges,
+) {
+    let mut tmp = [0u8; 4];
+    let ruler_y = (table.hr_height() > 0).then_some(right.top() + table.header_height());
+    let separator_x = table.frozen().map(|_| left.right().saturating_sub(1));
+
+    if let Some(y) = edges.y {
+        let horizontal = table.frame.horizontal.encode_utf8(&mut tmp).to_string();
+        let end = edges.x.unwrap_or(right.right().saturating_sub(1));
+        for x in left.left()..end {
+            if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
+                cell.set_symbol(&horizontal).set_style(table.frame.style);
+            }
+        }
+        set_symbol_at(buf, outer.left(), y, table.frame.tee_right);
+
+        for d in table.delimiter_positions() {
+            if d < off_x {
+                continue;
+            }
+            let x = right.x.saturating_add(d - off_x);
+            if x >= end {
+                break;
+            }
+            set_symbol_at(buf, x, y, table.frame.tee_up);
+        }
+
+        if let Some(x) = separator_x {
+            set_symbol_at(buf, x, y, table.frame.cross);
+        }
+    }
+
+    if let Some(x) = edges.x {
+        let vertical = table.frame.vertical.encode_utf8(&mut tmp).to_string();
+        let end = edges.y.unwrap_or(body_area.bottom().saturating_sub(1));
+        for y in right.top()..end {
+            if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
+                cell.set_symbol(&vertical).set_style(table.frame.style);
+            }
+        }
+        set_symbol_at(buf, x, outer.top(), table.frame.tee_down);
+        if let Some(y) = ruler_y {
+            set_symbol_at(buf, x, y, table.frame.tee_left);
+        }
+        if let Some(y) = edges.y {
+            // the corner cell is covered by neither line above, so it must
+            // receive the frame style itself
+            if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
+                let corner = table.frame.corner_bottom_right.encode_utf8(&mut tmp);
+                cell.set_symbol(corner).set_style(table.frame.style);
+            }
+        }
+    }
 }
 
 fn set_symbol_at(buf: &mut Buffer, x: u16, y: u16, c: char) {
@@ -671,7 +768,15 @@ fn set_symbol_at(buf: &mut Buffer, x: u16, y: u16, c: char) {
     }
 }
 
-fn draw_junctions(buf: &mut Buffer, table: &ScrollTable, outer: Rect, left: Rect, right: Rect, off_x: u16) {
+fn draw_junctions(
+    buf: &mut Buffer,
+    table: &ScrollTable,
+    outer: Rect,
+    left: Rect,
+    right: Rect,
+    off_x: u16,
+    edges: TableEdges,
+) {
     let ruler_y = (table.hr_height() > 0).then_some(right.top() + table.header_height());
     // last column of `right` is taken by the vertical scrollbar
     let right_end = right.right().saturating_sub(1);
@@ -700,17 +805,21 @@ fn draw_junctions(buf: &mut Buffer, table: &ScrollTable, outer: Rect, left: Rect
         if let Some(y) = ruler_y {
             set_symbol_at(buf, outer.left(), y, table.frame.tee_right);
             // extend the ruler up to the right border (past the last column
-            // and above the vertical scrollbar)
+            // and above the vertical scrollbar), or up to the table's right
+            // edge when it does not fill the available width
             let mut tmp = [0u8; 4];
             let horizontal = table.frame.horizontal.encode_utf8(&mut tmp);
-            for x in right.left()..right.right() {
+            let end = edges.x.unwrap_or(right.right());
+            for x in right.left()..end {
                 if let Some(cell) = buf.cell_mut(Position::new(x, y))
                     && cell.symbol() == " "
                 {
                     cell.set_symbol(horizontal).set_style(table.frame.style);
                 }
             }
-            set_symbol_at(buf, outer.right().saturating_sub(1), y, table.frame.tee_left);
+            if edges.x.is_none() {
+                set_symbol_at(buf, outer.right().saturating_sub(1), y, table.frame.tee_left);
+            }
         }
     }
 

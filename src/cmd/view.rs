@@ -238,6 +238,7 @@ impl ViewTheme {
             tee_up: self.cross_up(),
             tee_right: self.cross_right(),
             tee_left: self.cross_left(),
+            corner_bottom_right: self.corner_bottom_right(),
             padding: self.padding.chars().count(),
             external_borders: self.external_borders,
             border_type: if self.box_chars == ROUNDED_BOX_CHARS {
