@@ -2,12 +2,12 @@ use std::iter::once;
 use std::num::NonZeroUsize;
 
 use ordered_float::NotNan;
-use phylacter::{ByteKey, TopKHeapMapWithTies};
+use phylacter::{ByteKey, TopKHeapMapWithTies, cmp::MaybeReverse};
 use simd_csv::ByteRecord;
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
-use crate::collections::{ClusteredInsertHashmap, DynamicOrd};
+use crate::collections::ClusteredInsertHashmap;
 use crate::config::{Config, Delimiter};
 use crate::select::SelectedColumns;
 use crate::utils;
@@ -146,31 +146,7 @@ impl Args {
     }
 }
 
-pub fn run(argv: &[&str]) -> CliResult<()> {
-    let args: Args = utils::get_args(USAGE, argv)?;
-
-    if args.flag_parallel || args.flag_threads.is_some() {
-        if args.flag_groupby.is_some() {
-            Err("-p/--parallel or -t/--threads cannot be used with -g/--groupby!")?;
-        }
-
-        let mut parallel_args = ParallelArgs::single_file(&args.arg_input, args.flag_threads)?;
-
-        parallel_args.cmd_top = true;
-        parallel_args.arg_column = Some(args.arg_column);
-        parallel_args.flag_limit = args.flag_limit.get();
-        parallel_args.flag_rank = args.flag_rank;
-        parallel_args.flag_ties = args.flag_ties;
-        parallel_args.flag_reverse = args.flag_reverse;
-        parallel_args.flag_lexicographic = args.flag_lexicographic;
-
-        parallel_args.flag_no_headers = args.flag_no_headers;
-        parallel_args.flag_output = args.flag_output;
-        parallel_args.flag_delimiter = args.flag_delimiter;
-
-        return parallel_args.run();
-    }
-
+fn run_impl<const REVERSE: bool>(args: Args) -> CliResult<()> {
     let rconf = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
         .no_headers(args.flag_no_headers)
@@ -200,35 +176,36 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         let mut record = ByteRecord::new();
 
         if args.flag_sorted {
-            let mut heap = TopKHeapMapWithTies::<DynamicOrd<Value>, ByteRecord>::new(
+            let mut heap = TopKHeapMapWithTies::<MaybeReverse<Value, REVERSE>, ByteRecord>::new(
                 usize::from(args.flag_limit),
                 args.flag_ties,
             );
             let mut buffer: Vec<ByteRecord> = Vec::with_capacity(args.flag_limit.get());
 
-            let mut flush = |heap: &mut TopKHeapMapWithTies<DynamicOrd<Value>, ByteRecord>,
-                             buffer: &mut Vec<ByteRecord>|
-             -> CliResult<()> {
-                buffer.clear();
+            let mut flush =
+                |heap: &mut TopKHeapMapWithTies<MaybeReverse<Value, REVERSE>, ByteRecord>,
+                 buffer: &mut Vec<ByteRecord>|
+                 -> CliResult<()> {
+                    buffer.clear();
 
-                while let Some((_, record)) = heap.pop() {
-                    buffer.push(record);
-                }
-
-                buffer.reverse();
-
-                for (i, record) in buffer.iter().enumerate() {
-                    if args.flag_rank.is_some() {
-                        wtr.write_record(
-                            once((i + 1).to_string().as_bytes()).chain(record.iter()),
-                        )?;
-                    } else {
-                        wtr.write_byte_record(record)?;
+                    while let Some((_, record)) = heap.pop() {
+                        buffer.push(record);
                     }
-                }
 
-                Ok(())
-            };
+                    buffer.reverse();
+
+                    for (i, record) in buffer.iter().enumerate() {
+                        if args.flag_rank.is_some() {
+                            wtr.write_record(
+                                once((i + 1).to_string().as_bytes()).chain(record.iter()),
+                            )?;
+                        } else {
+                            wtr.write_byte_record(record)?;
+                        }
+                    }
+
+                    Ok(())
+                };
 
             let mut current_group_opt: Option<ByteKey> = None;
 
@@ -243,7 +220,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                         _ => (),
                     };
 
-                    heap.push_with(DynamicOrd::new(score, args.flag_reverse), || record.clone());
+                    heap.push_with(MaybeReverse(score), || record.clone());
                     current_group_opt = Some(group);
                 }
             }
@@ -252,7 +229,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         } else {
             let mut groups: ClusteredInsertHashmap<
                 ByteKey,
-                TopKHeapMapWithTies<DynamicOrd<Value>, ByteRecord>,
+                TopKHeapMapWithTies<MaybeReverse<Value, REVERSE>, ByteRecord>,
             > = ClusteredInsertHashmap::new();
 
             while rdr.read_byte_record(&mut record)? {
@@ -263,7 +240,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                         TopKHeapMapWithTies::new(usize::from(args.flag_limit), args.flag_ties)
                     });
 
-                    heap.push_with(DynamicOrd::new(score, args.flag_reverse), || record.clone());
+                    heap.push_with(MaybeReverse(score), || record.clone());
                 }
             }
 
@@ -281,14 +258,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         }
     } else {
         let mut record = ByteRecord::new();
-        let mut heap = TopKHeapMapWithTies::<DynamicOrd<Value>, ByteRecord>::new(
+        let mut heap = TopKHeapMapWithTies::<MaybeReverse<Value, REVERSE>, ByteRecord>::new(
             usize::from(args.flag_limit),
             args.flag_ties,
         );
 
         while rdr.read_byte_record(&mut record)? {
             if let Some(score) = args.new_value(&record[score_column]) {
-                heap.push_with(DynamicOrd::new(score, args.flag_reverse), || record.clone());
+                heap.push_with(MaybeReverse(score), || record.clone());
             }
         }
 
@@ -302,4 +279,36 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     Ok(wtr.flush()?)
+}
+
+pub fn run(argv: &[&str]) -> CliResult<()> {
+    let args: Args = utils::get_args(USAGE, argv)?;
+
+    if args.flag_parallel || args.flag_threads.is_some() {
+        if args.flag_groupby.is_some() {
+            Err("-p/--parallel or -t/--threads cannot be used with -g/--groupby!")?;
+        }
+
+        let mut parallel_args = ParallelArgs::single_file(&args.arg_input, args.flag_threads)?;
+
+        parallel_args.cmd_top = true;
+        parallel_args.arg_column = Some(args.arg_column);
+        parallel_args.flag_limit = args.flag_limit.get();
+        parallel_args.flag_rank = args.flag_rank;
+        parallel_args.flag_ties = args.flag_ties;
+        parallel_args.flag_reverse = args.flag_reverse;
+        parallel_args.flag_lexicographic = args.flag_lexicographic;
+
+        parallel_args.flag_no_headers = args.flag_no_headers;
+        parallel_args.flag_output = args.flag_output;
+        parallel_args.flag_delimiter = args.flag_delimiter;
+
+        return parallel_args.run();
+    }
+
+    if args.flag_reverse {
+        run_impl::<true>(args)
+    } else {
+        run_impl::<false>(args)
+    }
 }

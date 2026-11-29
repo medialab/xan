@@ -15,14 +15,14 @@ use std::time::Duration;
 use bstr::ByteSlice;
 use colored::{ColoredString, Colorize};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
-use phylacter::TopKHeapMapWithTies;
+use phylacter::{TopKHeapMapWithTies, cmp::MaybeReverse};
 use rayon::{ThreadPoolBuilder, prelude::*};
 use simd_csv::ByteRecord;
 use tempfile::{NamedTempFile, TempDir};
 
 use crate::cmd::progress::get_progress_style;
 use crate::cmd::top::Value as TopValue;
-use crate::collections::{ApproxCounterAlgorithm, Counter, CounterSpec, DynamicOrd};
+use crate::collections::{ApproxCounterAlgorithm, Counter, CounterSpec};
 use crate::config::{Compression, Config, Delimiter};
 use crate::moonblade::{AggregationProgram, GroupAggregationProgram, Stats};
 use crate::processing::{Children, parse_pipeline};
@@ -1790,12 +1790,12 @@ impl Args {
         Ok(())
     }
 
-    fn top(self, inputs: Vec<Input>) -> CliResult<()> {
+    fn top_impl<const REVERSE: bool>(self, inputs: Vec<Input>) -> CliResult<()> {
         let process_manager = self.process_manager(inputs.len());
 
         let total_heap_mutex: Mutex<(Option<ByteRecord>, _)> = Mutex::new((
             None,
-            TopKHeapMapWithTies::<DynamicOrd<TopValue>, ByteRecord>::new(
+            TopKHeapMapWithTies::<MaybeReverse<TopValue, REVERSE>, ByteRecord>::new(
                 self.flag_limit,
                 self.flag_ties,
             ),
@@ -1821,17 +1821,17 @@ impl Args {
                 .unwrap()
                 .single_selection(&headers, true)?;
 
-            let mut local_heap = TopKHeapMapWithTies::<DynamicOrd<TopValue>, ByteRecord>::new(
-                self.flag_limit,
-                self.flag_ties,
-            );
+            let mut local_heap =
+                TopKHeapMapWithTies::<MaybeReverse<TopValue, REVERSE>, ByteRecord>::new(
+                    self.flag_limit,
+                    self.flag_ties,
+                );
 
             let mut record = ByteRecord::new();
 
             while csv_reader.read_byte_record(&mut record)? {
                 if let Some(score) = new_value(&record[score_column]) {
-                    local_heap
-                        .push_with(DynamicOrd::new(score, self.flag_reverse), || record.clone());
+                    local_heap.push_with(MaybeReverse(score), || record.clone());
                 }
 
                 progress_bar.tick();
@@ -1869,6 +1869,14 @@ impl Args {
         process_manager.succeed();
 
         Ok(())
+    }
+
+    fn top(self, inputs: Vec<Input>) -> CliResult<()> {
+        if self.flag_reverse {
+            self.top_impl::<true>(inputs)
+        } else {
+            self.top_impl::<false>(inputs)
+        }
     }
 
     pub fn run(mut self) -> CliResult<()> {
