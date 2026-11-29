@@ -7,7 +7,7 @@ mod incremental_id;
 pub use clustered_insert_hashmap::ClusteredInsertHashmap;
 pub use context_buffer::ContextBuffer;
 pub use counter::{ApproxCounterAlgorithm, Counter, CounterSpec};
-pub use heap::{DynamicOrd, TopKHeap, TopKHeapMap, TopKHeapMapWithTies};
+pub use heap::DynamicOrd;
 pub use incremental_id::IncrementalId;
 
 pub use ahash::AHashMap as HashMap;

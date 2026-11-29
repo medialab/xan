@@ -1,6 +1,8 @@
 use std::cmp::{Ordering, Reverse};
 
-use crate::collections::{HashMap, TopKHeap};
+use phylacter::TopKHeap;
+
+use crate::collections::HashMap;
 
 #[derive(Debug, Clone)]
 pub struct Frequencies {
@@ -72,7 +74,7 @@ impl Frequencies {
     }
 
     pub fn most_common(&self, k: usize) -> Vec<String> {
-        let mut heap = TopKHeap::<(u64, Reverse<&String>)>::with_capacity(k);
+        let mut heap = TopKHeap::<(u64, Reverse<&String>)>::new(k);
 
         for (key, count) in self.counter.iter() {
             heap.push((*count, Reverse(key)));
@@ -85,7 +87,7 @@ impl Frequencies {
     }
 
     pub fn most_common_counts(&self, k: usize) -> Vec<u64> {
-        let mut heap = TopKHeap::<(u64, Reverse<&String>)>::with_capacity(k);
+        let mut heap = TopKHeap::<(u64, Reverse<&String>)>::new(k);
 
         for (key, count) in self.counter.iter() {
             heap.push((*count, Reverse(key)));

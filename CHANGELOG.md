@@ -72,6 +72,7 @@ The **laminated** update.
 * Commands with `--glob` flag will filter out path given to `-o/--output`.
 * Fixing commands parsing partial dates vs. timestamps.
 * Fixing `xan split -c & --segments`.
+* Fixing `xan p top -T/--ties`.
 
 *Performance*
 

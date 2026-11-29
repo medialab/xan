@@ -15,15 +15,14 @@ use std::time::Duration;
 use bstr::ByteSlice;
 use colored::{ColoredString, Colorize};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use phylacter::TopKHeapMapWithTies;
 use rayon::{ThreadPoolBuilder, prelude::*};
 use simd_csv::ByteRecord;
 use tempfile::{NamedTempFile, TempDir};
 
 use crate::cmd::progress::get_progress_style;
 use crate::cmd::top::Value as TopValue;
-use crate::collections::{
-    ApproxCounterAlgorithm, Counter, CounterSpec, DynamicOrd, TopKHeapMapWithTies,
-};
+use crate::collections::{ApproxCounterAlgorithm, Counter, CounterSpec, DynamicOrd};
 use crate::config::{Compression, Config, Delimiter};
 use crate::moonblade::{AggregationProgram, GroupAggregationProgram, Stats};
 use crate::processing::{Children, parse_pipeline};
@@ -1796,7 +1795,7 @@ impl Args {
 
         let total_heap_mutex: Mutex<(Option<ByteRecord>, _)> = Mutex::new((
             None,
-            TopKHeapMapWithTies::<DynamicOrd<TopValue>, ByteRecord>::with_capacity(
+            TopKHeapMapWithTies::<DynamicOrd<TopValue>, ByteRecord>::new(
                 self.flag_limit,
                 self.flag_ties,
             ),
@@ -1822,11 +1821,10 @@ impl Args {
                 .unwrap()
                 .single_selection(&headers, true)?;
 
-            let mut local_heap =
-                TopKHeapMapWithTies::<DynamicOrd<TopValue>, ByteRecord>::with_capacity(
-                    self.flag_limit,
-                    self.flag_ties,
-                );
+            let mut local_heap = TopKHeapMapWithTies::<DynamicOrd<TopValue>, ByteRecord>::new(
+                self.flag_limit,
+                self.flag_ties,
+            );
 
             let mut record = ByteRecord::new();
 

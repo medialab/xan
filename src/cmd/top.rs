@@ -2,12 +2,12 @@ use std::iter::once;
 use std::num::NonZeroUsize;
 
 use ordered_float::NotNan;
-use phylacter::ByteKey;
+use phylacter::{ByteKey, TopKHeapMapWithTies};
 use simd_csv::ByteRecord;
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
-use crate::collections::{ClusteredInsertHashmap, DynamicOrd, TopKHeapMapWithTies};
+use crate::collections::{ClusteredInsertHashmap, DynamicOrd};
 use crate::config::{Config, Delimiter};
 use crate::select::SelectedColumns;
 use crate::utils;
@@ -200,7 +200,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         let mut record = ByteRecord::new();
 
         if args.flag_sorted {
-            let mut heap = TopKHeapMapWithTies::<DynamicOrd<Value>, ByteRecord>::with_capacity(
+            let mut heap = TopKHeapMapWithTies::<DynamicOrd<Value>, ByteRecord>::new(
                 usize::from(args.flag_limit),
                 args.flag_ties,
             );
@@ -260,10 +260,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     let group = sel.select(&record).collect();
 
                     let heap = groups.insert_with(group, || {
-                        TopKHeapMapWithTies::with_capacity(
-                            usize::from(args.flag_limit),
-                            args.flag_ties,
-                        )
+                        TopKHeapMapWithTies::new(usize::from(args.flag_limit), args.flag_ties)
                     });
 
                     heap.push_with(DynamicOrd::new(score, args.flag_reverse), || record.clone());
@@ -284,7 +281,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         }
     } else {
         let mut record = ByteRecord::new();
-        let mut heap = TopKHeapMapWithTies::<DynamicOrd<Value>, ByteRecord>::with_capacity(
+        let mut heap = TopKHeapMapWithTies::<DynamicOrd<Value>, ByteRecord>::new(
             usize::from(args.flag_limit),
             args.flag_ties,
         );
