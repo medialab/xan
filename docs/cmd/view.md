@@ -98,6 +98,10 @@ view options:
                                 "XAN_VIEW_ARGS" environment variable.
     --ignore-env                Ignore flags overrides given to the "XAN_VIEW_ARGS" environment
                                 variable.
+    --diff                      Highlight cells that have different values than the equivalent one in the
+                                row above them. This can be useful to identify near duplicates. Note
+                                that this flag knows how to work with -g/--groupby so that the test resets
+                                on each new group.
 
 Common options:
     -h, --help             Display this message

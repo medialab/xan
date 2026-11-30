@@ -49,6 +49,7 @@ The **laminated** update.
 * Adding `xan parallel map --inplace, --replace, --atomicity & --tmp-dir`.
 * Adding support for Zstandard seekable format.
 * Adding `xan c` alias for `xan count`.
+* Adding `xan view --diff`.
 
 *Fixes*
 

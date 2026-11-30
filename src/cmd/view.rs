@@ -322,6 +322,10 @@ view options:
                                 \"XAN_VIEW_ARGS\" environment variable.
     --ignore-env                Ignore flags overrides given to the \"XAN_VIEW_ARGS\" environment
                                 variable.
+    --diff                      Highlight cells that have different values than the equivalent one in the
+                                row above them. This can be useful to identify near duplicates. Note
+                                that this flag knows how to work with -g/--groupby so that the test resets
+                                on each new group.
 
 Common options:
     -h, --help             Display this message
@@ -358,6 +362,7 @@ struct Args {
     flag_repeat_headers: ComplexToggle,
     flag_reveal_whitespace: ComplexToggle,
     flag_tee: bool,
+    flag_diff: bool,
     flag_ignore_env: bool,
     flag_name: Option<String>,
 }
@@ -1016,6 +1021,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             write_horizontal_ruler(&mut output, HRPosition::Middle)?;
         }
 
+        let last_record_opt = if args.flag_diff && record_i > 0 && !need_to_draw_hr {
+            Some(&records[record_i - 1].0)
+        } else {
+            None
+        };
+
         let row: Vec<colored::ColoredString> = displayed_columns
             .iter()
             .map(|col| (col, &record[col.index]))
@@ -1033,7 +1044,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     types[col.index].as_colorizer()
                 };
 
-                if !args.flag_hide_index && i == 0 {
+                let mut colorized = if !args.flag_hide_index && i == 0 {
                     utils::unicode_aware_rpad_with_ellipsis(cell, col.allowed_width, " ").dimmed()
                 } else {
                     colorizer.colorize(&utils::unicode_aware_highlighted_pad_with_ellipsis(
@@ -1043,7 +1054,17 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                         " ",
                         reveal_whitespace,
                     ))
+                };
+
+                if (args.flag_hide_index || i > 0)
+                    && let Some(last_record) = &last_record_opt
+                {
+                    if cell != &last_record[col.index] {
+                        colorized = colorized.reversed();
+                    }
                 }
+
+                colorized
             })
             .collect();
 
