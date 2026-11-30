@@ -13,7 +13,6 @@ use regex::bytes::Regex;
 
 use crate::parquet::ParquetReader;
 use crate::read;
-use crate::select::{SelectedColumns, Selection};
 use crate::{CliError, CliResult};
 
 pub const DEFAULT_BUFWRITER_CAPACITY: usize = 32 * (1 << 10);
@@ -180,7 +179,6 @@ type PairResult = CliResult<(String, Option<String>)>;
 #[derive(Debug)]
 pub struct Config {
     pub path: Option<PathBuf>, // None implies <stdin>
-    select_columns: Option<SelectedColumns>,
     pub delimiter: u8,
     pub no_headers: bool,
     flexible: bool,
@@ -273,7 +271,6 @@ impl Config {
 
         Self {
             path,
-            select_columns: None,
             delimiter,
             no_headers: !tabular_data_kind.has_headers(),
             flexible: false,
@@ -395,11 +392,6 @@ impl Config {
         self
     }
 
-    pub fn select(mut self, sel_cols: SelectedColumns) -> Config {
-        self.select_columns = Some(sel_cols);
-        self
-    }
-
     pub fn is_std(&self) -> bool {
         self.path.is_none()
     }
@@ -409,30 +401,6 @@ impl Config {
             matches!(p.extension(), Some(ext) if ext == "parquet")
         } else {
             false
-        }
-    }
-
-    pub fn selection<'a, H>(&self, first_record: H) -> Result<Selection, String>
-    where
-        H: IntoIterator<Item = &'a [u8]>,
-    {
-        match self.select_columns {
-            None => Err("Config has no 'SelectColums'. Did you call \
-                         Config::select?"
-                .to_owned()),
-            Some(ref sel) => sel.selection(first_record, !self.no_headers),
-        }
-    }
-
-    pub fn single_selection<'a, H>(&self, first_record: H) -> Result<usize, String>
-    where
-        H: IntoIterator<Item = &'a [u8]>,
-    {
-        match self.select_columns {
-            None => Err("Config has no 'SelectColums'. Did you call \
-                         Config::select?"
-                .to_owned()),
-            Some(ref sel) => sel.single_selection(first_record, !self.no_headers),
         }
     }
 
@@ -701,16 +669,15 @@ impl Config {
 
     pub fn pairs(
         &self,
-        select: (&Option<SelectedColumns>, &Option<SelectedColumns>),
+        select: (&Option<simd_csv::Selector>, &Option<simd_csv::Selector>),
     ) -> CliResult<Box<dyn Iterator<Item = PairResult>>> {
         if let Some(first_sel) = &select.0 {
             let mut csv_reader = self.simd_reader()?;
-            let headers = csv_reader.byte_headers()?;
-            let first_column_index = first_sel.single_selection(headers, !self.no_headers)?;
+            let first_column_index = csv_reader.select_one(first_sel)?;
             let second_column_index_opt = select
                 .1
                 .as_ref()
-                .map(|sel| sel.single_selection(headers, !self.no_headers))
+                .map(|sel| csv_reader.select_one(sel))
                 .transpose()?;
 
             return Ok(Box::new(csv_reader.into_byte_records().map(

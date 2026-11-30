@@ -5,14 +5,13 @@ use std::num::NonZeroUsize;
 
 use phylacter::ByteKey;
 use rand::{Rng, RngExt};
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliError;
 use crate::CliResult;
 use crate::collections::HashMap;
 use crate::collections::{MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 struct GroupReservoir {
@@ -103,23 +102,17 @@ struct Args {
     flag_no_headers: bool,
     flag_delimiter: Option<Delimiter>,
     flag_seed: Option<usize>,
-    flag_weight: Option<SelectedColumns>,
-    flag_groupby: Option<SelectedColumns>,
+    flag_weight: Option<Selector>,
+    flag_groupby: Option<Selector>,
     flag_sorted: bool,
     flag_cursed: bool,
 }
 
 impl Args {
     fn rconf(&self) -> Config {
-        let mut rconfig = Config::new(&self.arg_input)
+        Config::new(&self.arg_input)
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers);
-
-        if let Some(weight_column_selection) = self.flag_weight.clone() {
-            rconfig = rconfig.select(weight_column_selection);
-        }
-
-        rconfig
+            .no_headers(self.flag_no_headers)
     }
 
     fn wconf(&self) -> Config {
@@ -182,13 +175,8 @@ impl Args {
         let mut rng = self.rng();
 
         let mut rdr = self.rconf().simd_reader()?;
-        let has_headers = rdr.has_headers();
 
-        let weight_column_index = self
-            .flag_weight
-            .as_ref()
-            .unwrap()
-            .single_selection(rdr.byte_headers()?, has_headers)?;
+        let weight_column_index = rdr.select_one(self.flag_weight.as_ref().unwrap())?;
 
         // Using algorithm "A-Res" from:
         // 1. Pavlos S. Efraimidis, Paul G. Spirakis. "Weighted random sampling with a reservoir."
@@ -226,13 +214,8 @@ impl Args {
         let sample_size = self.arg_sample_size.get();
 
         let mut rdr = self.rconf().simd_reader()?;
-        let has_headers = rdr.has_headers();
 
-        let group_sel = self
-            .flag_groupby
-            .as_ref()
-            .unwrap()
-            .selection(rdr.byte_headers()?, has_headers)?;
+        let group_sel = rdr.select(self.flag_groupby.as_ref().unwrap())?;
 
         let mut global_reservoir: MRUIndexMap<ByteKey, GroupReservoir> = new_mru_index_map();
 
@@ -282,11 +265,7 @@ impl Args {
             wtr.write_byte_record(rdr.byte_headers()?)?;
         }
 
-        let group_sel = self
-            .flag_groupby
-            .as_ref()
-            .unwrap()
-            .selection(rdr.byte_headers()?, has_headers)?;
+        let group_sel = rdr.select(self.flag_groupby.as_ref().unwrap())?;
 
         let mut reservoir: Vec<ByteRecord> = Vec::with_capacity(sample_size);
 
@@ -336,19 +315,10 @@ impl Args {
         let sample_size = self.arg_sample_size.get();
 
         let mut rdr = self.rconf().simd_reader()?;
-        let has_headers = rdr.has_headers();
 
-        let group_sel = self
-            .flag_groupby
-            .as_ref()
-            .unwrap()
-            .selection(rdr.byte_headers()?, has_headers)?;
+        let group_sel = rdr.select(self.flag_groupby.as_ref().unwrap())?;
 
-        let weight_column_index = self
-            .flag_weight
-            .as_ref()
-            .unwrap()
-            .single_selection(rdr.byte_headers()?, has_headers)?;
+        let weight_column_index = rdr.select_one(self.flag_weight.as_ref().unwrap())?;
 
         let mut global_reservoir: MRUIndexMap<ByteKey, BinaryHeap<WeightedRow>> =
             new_mru_index_map();
@@ -399,17 +369,9 @@ impl Args {
             wtr.write_byte_record(rdr.byte_headers()?)?;
         }
 
-        let group_sel = self
-            .flag_groupby
-            .as_ref()
-            .unwrap()
-            .selection(rdr.byte_headers()?, has_headers)?;
+        let group_sel = rdr.select(self.flag_groupby.as_ref().unwrap())?;
 
-        let weight_column_index = self
-            .flag_weight
-            .as_ref()
-            .unwrap()
-            .single_selection(rdr.byte_headers()?, has_headers)?;
+        let weight_column_index = rdr.select_one(self.flag_weight.as_ref().unwrap())?;
 
         let mut reservoir: BinaryHeap<WeightedRow> = BinaryHeap::with_capacity(sample_size);
 

@@ -1,6 +1,7 @@
+use simd_csv::{ByteRecord, Selector};
+
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 static USAGE: &str = r#"
@@ -54,7 +55,7 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    arg_columns: SelectedColumns,
+    arg_columns: Selector,
     flag_name_column: String,
     flag_value_column: String,
     flag_output: Option<String>,
@@ -66,18 +67,17 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let args: Args = utils::get_args(USAGE, argv)?;
     let rconf = Config::new(&args.arg_input)
         .no_headers(args.flag_no_headers)
-        .delimiter(args.flag_delimiter)
-        .select(args.arg_columns);
+        .delimiter(args.flag_delimiter);
 
     let mut rdr = rconf.simd_reader()?;
     let headers = rdr.byte_headers()?.clone();
-    let sel = rconf.selection(&headers)?;
-    let inverse_sel = sel.inverse(headers.len());
+    let sel = rdr.select(&args.arg_columns)?;
+    let inverse_sel = sel.inverse();
 
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
     if !rconf.no_headers {
-        let mut output_headers = simd_csv::ByteRecord::new();
+        let mut output_headers = ByteRecord::new();
 
         for h in inverse_sel.select(&headers) {
             output_headers.push_field(h);
@@ -89,8 +89,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         wtr.write_byte_record(&output_headers)?;
     }
 
-    let mut record = simd_csv::ByteRecord::new();
-    let mut output_record = simd_csv::ByteRecord::new();
+    let mut record = ByteRecord::new();
+    let mut output_record = ByteRecord::new();
 
     while rdr.read_byte_record(&mut record)? {
         output_record.clear();

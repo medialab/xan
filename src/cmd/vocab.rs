@@ -11,7 +11,7 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 
 use bstr::ByteSlice;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliError;
 use crate::CliResult;
@@ -19,7 +19,6 @@ use crate::collections::{
     HashMap, MRUIndexMap, hash_map::Entry, mru_map::Entry as MRUEntry, new_mru_index_map,
 };
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -187,8 +186,8 @@ struct Args {
     cmd_corpus: bool,
     cmd_cooc: bool,
     arg_input: Option<String>,
-    flag_token: Option<SelectedColumns>,
-    flag_doc: Option<SelectedColumns>,
+    flag_token: Option<Selector>,
+    flag_doc: Option<Selector>,
     flag_sep: Option<String>,
     flag_implode: bool,
     flag_tf_weight: TfWeighting,
@@ -244,15 +243,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let headers = rdr.byte_headers()?.clone();
 
     let flag_token = args.flag_token.unwrap_or_else(|| {
-        SelectedColumns::parse(if args.flag_implode { "token" } else { "tokens" }).unwrap()
+        (if args.flag_implode { "token" } else { "tokens" })
+            .parse::<Selector>()
+            .unwrap()
     });
 
-    let token_pos = flag_token.single_selection(&headers, !rconf.no_headers)?;
+    let token_pos = rdr.select_one(&flag_token)?;
 
-    let doc_sel = args
-        .flag_doc
-        .map(|s| s.selection(&headers, !rconf.no_headers))
-        .transpose()?;
+    let doc_sel = args.flag_doc.as_ref().map(|s| rdr.select(s)).transpose()?;
 
     let mut record = ByteRecord::new();
     let mut i: usize = 0;

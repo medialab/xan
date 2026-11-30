@@ -5,13 +5,12 @@ use std::str::FromStr;
 
 use colored::{self, ColoredString, Colorize};
 use numfmt::{Formatter, Precision, Scales};
-use simd_csv::{ByteRecord, StringRecord};
+use simd_csv::{ByteRecord, Selection, Selector, StringRecord};
 use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
 use crate::read::LeakySponge;
-use crate::select::SelectedColumns;
 use crate::utils::{self, ColorMode, DataType};
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
@@ -335,7 +334,7 @@ Common options:
 #[derive(Deserialize, Debug)]
 struct Args {
     arg_input: Option<String>,
-    flag_select: SelectedColumns,
+    flag_select: Selector,
     flag_pager: bool,
     flag_no_pager: bool,
     flag_theme: String,
@@ -352,8 +351,8 @@ struct Args {
     flag_hide_index: bool,
     flag_hide_headers: bool,
     flag_hide_info: bool,
-    flag_groupby: Option<SelectedColumns>,
-    flag_right: Option<SelectedColumns>,
+    flag_groupby: Option<Selector>,
+    flag_right: Option<Selector>,
     flag_significance: Option<NonZeroU8>,
     flag_thousands_sep: Option<Delimiter>,
     flag_repeat_headers: ComplexToggle,
@@ -499,8 +498,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.flag_select.clone());
+        .no_headers(args.flag_no_headers);
 
     if rconfig.no_headers {
         args.flag_hide_headers = true;
@@ -512,29 +510,29 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut rdr = rconfig.simd_csv_reader_from_reader(&mut sponge);
 
     let byte_headers = rdr.byte_headers()?.clone();
-    let mut sel = rconfig.selection(&byte_headers)?;
+    let mut sel = rdr.select(&args.flag_select)?;
 
     // NOTE: the groupby selection logic is a bit complex because it must work
     // in conjunction with --select correctly.
     let mut groupby_sel_opt = args
         .flag_groupby
-        .clone()
-        .map(|cols| cols.selection(&byte_headers, !rconfig.no_headers))
+        .as_ref()
+        .map(|cols| rdr.select(cols))
         .transpose()?;
 
     if let Some(groupby_sel) = &groupby_sel_opt {
         for i in groupby_sel.iter().rev() {
-            if !sel.contains(*i) {
-                sel.insert(0, *i);
+            if !sel.contains(&i) {
+                sel.insert(0, i);
             }
         }
     }
 
     groupby_sel_opt = args
         .flag_groupby
-        .clone()
+        .as_ref()
         .map(|cols| {
-            cols.selection(
+            cols.select(
                 &sel.select(&byte_headers).collect::<ByteRecord>(),
                 !rconfig.no_headers,
             )
@@ -542,7 +540,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         .transpose()?;
 
     if let (Some(groupby_sel), false) = (&mut groupby_sel_opt, args.flag_hide_index) {
-        groupby_sel.offset_by(1);
+        for i in groupby_sel.iter_mut() {
+            *i += 1;
+        }
     }
 
     let headers = rdr.byte_headers()?.clone().into_string_record()?;
@@ -551,14 +551,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut right_sel_opt = args
         .flag_right
         .as_ref()
-        .map(|s| s.selection(headers.as_byte_record(), !rconfig.no_headers))
+        .map(|s| s.select(headers.as_byte_record(), !rconfig.no_headers))
         .transpose()?;
 
     if !args.flag_hide_index {
         headers = prepend(&headers, theme.index_column_header);
 
         if let Some(right_sel) = &mut right_sel_opt {
-            right_sel.offset_by(1);
+            *right_sel = Selection::new(right_sel.iter().map(|i| i + 1).collect(), headers.len());
         }
     }
 
@@ -719,7 +719,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     // Alignment inference
     // TODO: type tagging for values should happen on initial read
-    let right_sel_mask_opt = right_sel_opt.map(|sel| sel.mask(headers.len()));
+    let right_sel_mask_opt = right_sel_opt.map(|sel| sel.mask());
 
     let alignments = (0..headers.len())
         .map(|i| {
@@ -1022,7 +1022,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             .enumerate()
             .map(|(i, (col, cell))| {
                 if let Some(groupby_sel) = &groupby_sel_opt {
-                    if need_to_erase_sel && groupby_sel.contains(i) {
+                    if need_to_erase_sel && groupby_sel.contains(&i) {
                         return " ".repeat(col.allowed_width).normal();
                     }
                 }

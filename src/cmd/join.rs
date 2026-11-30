@@ -10,13 +10,12 @@ use bstr::ByteSlice;
 use pariter::IteratorExt;
 use phylacter::{ByteKey, LinkedMultiHashMap};
 use regex::bytes::{RegexSet, RegexSetBuilder};
-use simd_csv::{ByteRecord, Writer};
+use simd_csv::{ByteRecord, Selection, Selector, Writer};
 
 use crate::CliResult;
 use crate::cmd::sort::{iter_cmp, iter_cmp_num};
 use crate::collections::HashSet;
 use crate::config::{Config, Delimiter};
-use crate::select::{SelectedColumns, Selection};
 use crate::urls::LRUTrieMultiMap;
 use crate::utils;
 
@@ -459,10 +458,10 @@ Common options:
 
 #[derive(Deserialize)]
 struct Args {
-    arg_columns: Option<SelectedColumns>,
-    arg_columns1: SelectedColumns,
+    arg_columns: Option<Selector>,
+    arg_columns1: Selector,
     arg_input1: String,
-    arg_columns2: SelectedColumns,
+    arg_columns2: Selector,
     arg_input2: String,
     flag_inner: bool,
     flag_strict: bool,
@@ -505,16 +504,13 @@ impl Args {
     fn build_fuzzy_joiner(&self) -> CliResult<FuzzyJoiner> {
         let rconf = Config::new(&Some(self.arg_input2.clone()))
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers)
-            .select(self.arg_columns2.clone());
+            .no_headers(self.flag_no_headers);
 
         let mut reader = rconf.simd_reader()?;
         let headers = reader.byte_headers()?.clone();
-        let pattern_cell_index = rconf.single_selection(&headers)?;
+        let pattern_cell_index = reader.select_one(&self.arg_columns2)?;
         let selection: Selection = match self.flag_drop_key.unwrap_or(DropKey::None) {
-            DropKey::Right | DropKey::Both => {
-                Selection::without_indices(headers.len(), &[pattern_cell_index])
-            }
+            DropKey::Right | DropKey::Both => Selection::without(pattern_cell_index, headers.len()),
             _ => Selection::full(headers.len()),
         };
         let dropped_headers: ByteRecord = selection.select(&headers).collect();
@@ -564,13 +560,11 @@ impl Args {
     fn readers(&mut self) -> CliResult<(ReaderHandle, ReaderHandle)> {
         let left = Config::new(&Some(self.arg_input1.clone()))
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers)
-            .select(self.arg_columns1.clone());
+            .no_headers(self.flag_no_headers);
 
         let right = Config::new(&Some(self.arg_input2.clone()))
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers)
-            .select(self.arg_columns2.clone());
+            .no_headers(self.flag_no_headers);
 
         self.flag_no_headers = left.no_headers;
 
@@ -580,8 +574,8 @@ impl Args {
         let left_headers = left_reader.byte_headers()?.clone();
         let right_headers = right_reader.byte_headers()?.clone();
 
-        let left_sel = left.selection(&left_headers)?;
-        let right_sel = right.selection(&right_headers)?;
+        let left_sel = left_reader.select(&self.arg_columns1)?;
+        let right_sel = right_reader.select(&self.arg_columns2)?;
 
         if !self.flag_cross && left_sel.len() != right_sel.len() {
             Err("not the same number of columns selected on left & right!")?;
@@ -631,12 +625,12 @@ impl Args {
         };
 
         let left_inverse_sel = match drop_key {
-            DropKey::Left | DropKey::Both => left_sel.inverse(left_headers.len()),
+            DropKey::Left | DropKey::Both => left_sel.inverse(),
             _ => Selection::full(left_headers.len()),
         };
 
         let right_inverse_sel = match drop_key {
-            DropKey::Right | DropKey::Both => right_sel.inverse(right_headers.len()),
+            DropKey::Right | DropKey::Both => right_sel.inverse(),
             _ => Selection::full(right_headers.len()),
         };
 
@@ -914,7 +908,7 @@ impl Args {
             self.inverted_selections(&left_headers, &left_sel, &right_headers, &right_sel);
 
         if self.flag_anti || self.flag_semi {
-            inverted_right_sel = Selection::empty();
+            inverted_right_sel = Selection::empty(right_headers.len());
         }
 
         let mut writer = self.wconf().simd_writer()?;
@@ -1089,15 +1083,14 @@ impl Args {
 
         let rconf = Config::new(&Some(self.arg_input1.clone()))
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers)
-            .select(self.arg_columns1.clone());
+            .no_headers(self.flag_no_headers);
 
         let mut reader = rconf.simd_reader()?;
         let mut headers = reader.byte_headers()?.clone();
-        let sel = rconf.selection(reader.byte_headers()?)?;
+        let sel = reader.select(&self.arg_columns1)?;
 
         let inverted_sel: Selection = match self.flag_drop_key.unwrap_or(DropKey::None) {
-            DropKey::Left | DropKey::Both => sel.inverse(headers.len()),
+            DropKey::Left | DropKey::Both => sel.inverse(),
             _ => Selection::full(headers.len()),
         };
 

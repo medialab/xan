@@ -11,7 +11,7 @@ use pad::{Alignment, PadStr};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selection, Selector};
 use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
@@ -22,7 +22,6 @@ use crate::collections::{IndexMap, MRUIndexMap, new_index_map, new_mru_index_map
 use crate::config::{Config, Delimiter};
 use crate::moonblade::{TemporalExtent, Welford};
 use crate::scales::{Extent, ExtentBuilder, GradientName, HistogramBuilder, Scale, ScaleType};
-use crate::select::{SelectedColumns, Selection};
 use crate::temporal::{FuzzyTemporal, TimestampExt, ZonedExt, parse_fuzzy_temporal};
 use crate::utils::{self, ColorMode, ColorOrStyles, format_number};
 
@@ -1030,9 +1029,9 @@ Common options:
 struct Args {
     cmd_debate: bool,
     arg_input: Option<String>,
-    arg_y: Option<SelectedColumns>,
-    flag_groupby: Option<SelectedColumns>,
-    flag_category: Option<SelectedColumns>,
+    arg_y: Option<Selector>,
+    flag_groupby: Option<Selector>,
+    flag_category: Option<Selector>,
     flag_along_rows: bool,
     flag_gradient: Option<GradientName>,
     flag_background_gradient: Option<GradientName>,
@@ -1041,7 +1040,7 @@ struct Args {
     flag_hide_names: bool,
     flag_hide_legend: bool,
     flag_hide_all: bool,
-    flag_time: Option<SelectedColumns>,
+    flag_time: Option<Selector>,
     flag_aggregate: Option<Aggregation>,
     flag_count: bool,
     flag_share_scale: bool,
@@ -1204,16 +1203,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut reader = rconf.simd_reader()?;
     let headers = reader.byte_headers()?.clone();
 
-    let sel_opt = args
-        .arg_y
-        .as_ref()
-        .map(|s| s.selection(&headers, !rconf.no_headers))
-        .transpose()?;
+    let sel_opt = args.arg_y.as_ref().map(|s| reader.select(s)).transpose()?;
 
     let groupby_opt: Option<(Selection, MRUIndexMap<ByteRecord, Series>)> = args
         .flag_groupby
         .as_ref()
-        .map(|s| s.selection(&headers, !rconf.no_headers))
+        .map(|s| reader.select(s))
         .transpose()?
         .map(|s| (s, new_mru_index_map()));
 
@@ -1236,7 +1231,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut categories_opt = args
         .flag_category
         .as_ref()
-        .map(|s| s.single_selection(&headers, !rconf.no_headers))
+        .map(|s| reader.select_one(s))
         .transpose()?
         .map(|i| (i, ColorMap::new()));
 
@@ -1249,7 +1244,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut time_opt: Option<(usize, TemporalExtent)> = args
         .flag_time
         .as_ref()
-        .map(|s| s.single_selection(&headers, !rconf.no_headers))
+        .map(|s| reader.select_one(s))
         .transpose()?
         .map(|i| (i, TemporalExtent::new()));
 

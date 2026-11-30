@@ -6,14 +6,13 @@ use std::rc::Rc;
 
 use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
 use serde_json::{Value, json};
-use simd_csv::{ByteRecord, StringRecord};
+use simd_csv::{ByteRecord, Selection, StringRecord};
 use simd_json::{
     prelude::{TypedValue, ValueAsScalar, ValueType},
     tape::Value as TapeValue,
 };
 
 use crate::moonblade::{Path, Step};
-use crate::select::Selection;
 
 struct SerializableTapeValue<'tape, 'input>(TapeValue<'tape, 'input>);
 

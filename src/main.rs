@@ -21,7 +21,7 @@ mod parquet;
 mod processing;
 mod read;
 mod scales;
-mod select;
+// mod select;
 mod serialize;
 mod temporal;
 mod tui;

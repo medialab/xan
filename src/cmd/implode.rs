@@ -1,6 +1,7 @@
+use simd_csv::{ByteRecord, Selection, Selector};
+
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
-use crate::select::{SelectedColumns, Selection};
 use crate::utils;
 
 fn pluralize(name: &[u8]) -> Vec<u8> {
@@ -73,22 +74,18 @@ Common options:
 
 #[derive(Deserialize)]
 struct Args {
-    arg_columns: SelectedColumns,
+    arg_columns: Selector,
     arg_input: Option<String>,
     flag_sep: String,
     flag_pluralize: bool,
     flag_rename: Option<String>,
-    flag_cmp: Option<SelectedColumns>,
+    flag_cmp: Option<Selector>,
     flag_output: Option<String>,
     flag_no_headers: bool,
     flag_delimiter: Option<Delimiter>,
 }
 
-fn compare_but_for_sel(
-    first: &simd_csv::ByteRecord,
-    second: &simd_csv::ByteRecord,
-    except: &[Option<usize>],
-) -> bool {
+fn compare_but_for_sel(first: &ByteRecord, second: &ByteRecord, except: &[Option<usize>]) -> bool {
     first
         .iter()
         .zip(second.iter())
@@ -96,11 +93,7 @@ fn compare_but_for_sel(
         .all(|((a, b), mask)| if mask.is_some() { true } else { a == b })
 }
 
-fn compare_sel(
-    first: &simd_csv::ByteRecord,
-    second: &simd_csv::ByteRecord,
-    sel: &Selection,
-) -> bool {
+fn compare_sel(first: &ByteRecord, second: &ByteRecord, sel: &Selection) -> bool {
     sel.select(first)
         .zip(sel.select(second))
         .all(|(a, b)| a == b)
@@ -115,21 +108,17 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.arg_columns);
+        .no_headers(args.flag_no_headers);
 
     let mut rdr = rconfig.simd_reader()?;
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
     let mut headers = rdr.byte_headers()?.clone();
-    let sel = rconfig.selection(&headers)?;
-    let cmp_sel_opt = args
-        .flag_cmp
-        .map(|s| s.selection(&headers, !rconfig.no_headers))
-        .transpose()?;
+    let sel = rdr.select(&args.arg_columns)?;
+    let cmp_sel_opt = args.flag_cmp.map(|s| rdr.select(&s)).transpose()?;
 
     // NOTE: the mask deduplicates
-    let sel_mask = sel.indexed_mask(headers.len());
+    let sel_mask = sel.indexed_mask();
 
     if let Some(new_names) = args.flag_rename {
         let new_names = utils::str_to_csv_byte_record(&new_names);
@@ -168,9 +157,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     let sep = args.flag_sep.as_bytes();
-    let mut previous: Option<simd_csv::ByteRecord> = None;
+    let mut previous: Option<ByteRecord> = None;
     let mut accumulator: Vec<Vec<Vec<u8>>> = Vec::with_capacity(sel.len());
-    let mut imploded_record = simd_csv::ByteRecord::new();
+    let mut imploded_record = ByteRecord::new();
 
     for result in rdr.into_byte_records() {
         let record = result?;

@@ -1,13 +1,12 @@
 use std::convert::TryFrom;
 
-use simd_csv::StringRecord;
+use simd_csv::{Selection, Selector, StringRecord};
 
 use crate::CliResult;
 use crate::collections::IncrementalId;
 use crate::config::{Config, Delimiter};
 use crate::graph::{GraphBuilder, GraphBuilderOptions};
 use crate::json::{Attributes, JSONEmptyMode, JSONTypeInferrenceBuffer};
-use crate::select::{SelectedColumns, Selection};
 use crate::utils;
 
 #[derive(Deserialize, Debug)]
@@ -149,11 +148,11 @@ struct Args {
     cmd_edgelist: bool,
     cmd_bipartite: bool,
     arg_input: Option<String>,
-    arg_node: Option<SelectedColumns>,
-    arg_source: Option<SelectedColumns>,
-    arg_target: Option<SelectedColumns>,
-    arg_part1: Option<SelectedColumns>,
-    arg_part2: Option<SelectedColumns>,
+    arg_node: Option<Selector>,
+    arg_source: Option<Selector>,
+    arg_target: Option<Selector>,
+    arg_part1: Option<Selector>,
+    arg_part2: Option<Selector>,
     flag_format: OutputFormat,
     flag_gexf_version: String,
     flag_minify: bool,
@@ -161,7 +160,7 @@ struct Args {
     flag_simple: bool,
     flag_undirected: bool,
     flag_nodes: Option<String>,
-    flag_node_column: SelectedColumns,
+    flag_node_column: Selector,
     flag_disjoint_keys: bool,
     flag_range: Option<u32>,
     flag_sample_size: isize,
@@ -238,12 +237,9 @@ impl Args {
             let mut node_reader = nodes_rconf.simd_reader()?;
             let node_headers = node_reader.byte_headers()?.clone();
 
-            let node_column_index = self
-                .flag_node_column
-                .single_selection(&node_headers, !nodes_rconf.no_headers)?;
+            let node_column_index = node_reader.select_one(&self.flag_node_column)?;
 
-            let node_attr_sel =
-                Selection::without_indices(node_headers.len(), &[node_column_index]);
+            let node_attr_sel = Selection::without(node_column_index, node_headers.len());
 
             let mut node_attr_inferrence = JSONTypeInferrenceBuffer::new(
                 node_attr_sel.clone(),
@@ -303,20 +299,12 @@ impl Args {
         let mut edge_reader = edges_rconf.simd_reader()?;
         let edge_headers = edge_reader.byte_headers()?.clone();
 
-        let source_column_index = self
-            .arg_source
-            .as_ref()
-            .unwrap()
-            .single_selection(&edge_headers, !edges_rconf.no_headers)?;
-        let target_column_index = self
-            .arg_target
-            .as_ref()
-            .unwrap()
-            .single_selection(&edge_headers, !edges_rconf.no_headers)?;
+        let source_column_index = edge_reader.select_one(self.arg_source.as_ref().unwrap())?;
+        let target_column_index = edge_reader.select_one(self.arg_target.as_ref().unwrap())?;
 
-        let edge_attr_sel = Selection::without_indices(
+        let edge_attr_sel = Selection::without(
+            &[source_column_index, target_column_index][..],
             edge_headers.len(),
-            &[source_column_index, target_column_index],
         );
 
         let mut edge_attr_inferrence = JSONTypeInferrenceBuffer::new(
@@ -406,22 +394,11 @@ impl Args {
 
         let mut graph_builder = self.graph_builder();
 
-        let mut reader = rconf.reader()?;
-        let mut record = csv::StringRecord::new();
+        let mut reader = rconf.simd_reader()?;
+        let mut record = StringRecord::new();
 
-        let headers = reader.byte_headers()?.clone();
-
-        let first_part_index = self
-            .arg_part1
-            .as_ref()
-            .unwrap()
-            .single_selection(&headers, !rconf.no_headers)?;
-
-        let second_part_index = self
-            .arg_part2
-            .as_ref()
-            .unwrap()
-            .single_selection(&headers, !rconf.no_headers)?;
+        let first_part_index = reader.select_one(self.arg_part1.as_ref().unwrap())?;
+        let second_part_index = reader.select_one(self.arg_part2.as_ref().unwrap())?;
 
         let mut incremental_id =
             (!self.flag_disjoint_keys).then(IncrementalId::<(usize, String)>::new);

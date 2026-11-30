@@ -1,14 +1,13 @@
 use std::iter::once;
 use std::ops::{Index, IndexMut};
 
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::collections::{HashMap, IndexSet, new_index_set};
 use crate::config::{Config, Delimiter};
 use crate::moonblade::agg::CovarianceWelford;
 use crate::scales::{ExtentBuilder, LinearScale};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 #[derive(Debug, Deserialize, Clone, Copy)]
@@ -406,12 +405,12 @@ struct Args {
     cmd_corr: bool,
     cmd_bivar: bool,
     arg_input: Option<String>,
-    arg_x: Option<SelectedColumns>,
-    arg_y: Option<SelectedColumns>,
-    arg_source: Option<SelectedColumns>,
-    arg_target: Option<SelectedColumns>,
-    flag_weight: Option<SelectedColumns>,
-    flag_select: SelectedColumns,
+    arg_x: Option<Selector>,
+    arg_y: Option<Selector>,
+    arg_source: Option<Selector>,
+    arg_target: Option<Selector>,
+    flag_weight: Option<Selector>,
+    flag_select: Selector,
     flag_undirected: bool,
     flag_fill_diagonal: bool,
     flag_bins: usize,
@@ -436,18 +435,17 @@ impl Args {
             .no_headers(self.flag_no_headers);
 
         let mut reader = rconf.simd_reader()?;
-        let headers = reader.byte_headers()?;
 
         let arg_source = self.arg_source.as_ref().or(self.arg_x.as_ref()).unwrap();
         let arg_target = self.arg_target.as_ref().or(self.arg_y.as_ref()).unwrap();
 
-        let source_column_index = arg_source.single_selection(headers, !rconf.no_headers)?;
-        let target_column_index = arg_target.single_selection(headers, !rconf.no_headers)?;
+        let source_column_index = reader.select_one(arg_source)?;
+        let target_column_index = reader.select_one(arg_target)?;
 
         let weight_column_index = self
             .flag_weight
             .as_ref()
-            .map(|weight_col| weight_col.single_selection(headers, !rconf.no_headers))
+            .map(|weight_col| reader.select_one(weight_col))
             .transpose()?;
 
         let mut axes = Axes::new(self.cmd_count);
@@ -494,13 +492,12 @@ impl Args {
     fn correlation(&self) -> CliResult<Matrix> {
         let rconf = Config::new(&self.arg_input)
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers)
-            .select(self.flag_select.clone());
+            .no_headers(self.flag_no_headers);
 
         let mut reader = rconf.simd_reader()?;
         let headers = reader.byte_headers()?.clone();
 
-        let sel = rconf.selection(&headers)?;
+        let sel = reader.select(&self.flag_select)?;
 
         if sel.len() < 2 {
             Err("less that 2 columns in selection!")?;
@@ -586,24 +583,14 @@ impl Args {
             .no_headers(self.flag_no_headers);
 
         let mut reader = rconf.simd_reader()?;
-        let headers = reader.byte_headers()?;
 
-        let x_column_index = self
-            .arg_x
-            .as_ref()
-            .unwrap()
-            .single_selection(headers, !rconf.no_headers)?;
-
-        let y_column_index = self
-            .arg_y
-            .as_ref()
-            .unwrap()
-            .single_selection(headers, !rconf.no_headers)?;
+        let x_column_index = reader.select_one(self.arg_x.as_ref().unwrap())?;
+        let y_column_index = reader.select_one(self.arg_y.as_ref().unwrap())?;
 
         let weight_column_index = self
             .flag_weight
             .as_ref()
-            .map(|weight_col| weight_col.single_selection(headers, !rconf.no_headers))
+            .map(|weight_col| reader.select_one(weight_col))
             .transpose()?;
 
         let mut input_record = ByteRecord::new();
