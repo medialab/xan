@@ -34,6 +34,7 @@ impl TryFrom<String> for Normalization {
     }
 }
 
+#[derive(Debug)]
 struct LabeledMatrix<T> {
     columns: ByteRecord,
     rows: ByteRecord,
@@ -505,12 +506,7 @@ impl Args {
             Err("less that 2 columns in selection!")?;
         }
 
-        let mut writer = Config::new(&self.flag_output).simd_writer()?;
-        let mut output_headers = ByteRecord::new();
-        output_headers.push_field(b"");
-        output_headers.extend(sel.select(&headers));
-
-        writer.write_byte_record(&output_headers)?;
+        let labels: ByteRecord = sel.select(&headers).collect();
 
         let n = sel.len();
         let m = (n * (n - 1)) / 2;
@@ -562,7 +558,7 @@ impl Args {
             }
         }
 
-        let mut matrix = Matrix::new(output_headers.clone(), output_headers);
+        let mut matrix = Matrix::new(labels.clone(), labels);
 
         k = 0;
 

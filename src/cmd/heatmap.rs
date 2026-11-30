@@ -5,12 +5,12 @@ use std::num::NonZeroUsize;
 
 use colored::{ColoredString, Colorize};
 use numfmt::{Formatter, Precision};
+use simd_csv::{ByteRecord, Selection, Selector};
 use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
 use crate::scales::{Extent, ExtentBuilder, GradientName, Scale, ScaleType};
-use crate::select::{SelectedColumns, Selection};
 use crate::utils::{self, ColorMode};
 
 static ASCII_GRADIENT: [char; 4] = ['░', '▒', '▓', '█'];
@@ -300,8 +300,8 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    flag_label: Option<SelectedColumns>,
-    flag_values: Option<SelectedColumns>,
+    flag_label: Option<Selector>,
+    flag_values: Option<Selector>,
     flag_gradient: GradientName,
     flag_ascii: bool,
     flag_min: Option<f64>,
@@ -417,22 +417,22 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let headers = rdr.byte_headers()?.clone();
 
     let label_column_index = match &args.flag_label {
-        Some(flag_label) => flag_label.single_selection(&headers, !conf.no_headers)?,
+        Some(flag_label) => rdr.select_one(flag_label)?,
         None => 0,
     };
 
     let mut values_sel = match &args.flag_values {
-        Some(flag_values) => flag_values.selection(&headers, !conf.no_headers)?,
-        None => Selection::without_indices(headers.len(), &[label_column_index]),
+        Some(flag_values) => rdr.select(flag_values)?,
+        None => Selection::without(label_column_index, headers.len()),
     };
 
     values_sel.dedup();
 
-    if values_sel.contains(label_column_index) {
+    if values_sel.contains(&label_column_index) {
         Err("-l/--label column must not be part of columns selected by -v/--values!")?;
     }
 
-    let mut record = simd_csv::ByteRecord::new();
+    let mut record = ByteRecord::new();
 
     let mut column_labels = values_sel
         .select(&headers)
