@@ -12,13 +12,12 @@ use levenshtein_automata::{Distance as LevenshteinDistance, LevenshteinAutomaton
 use pariter::IteratorExt;
 use regex::bytes::{Captures, Regex, RegexBuilder};
 use regex_automata::{meta::Regex as RegexSet, util::syntax};
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selection, Selector};
 
 use crate::CliError;
 use crate::CliResult;
 use crate::collections::{ContextBuffer, HashMap, IndexMap, new_index_map};
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::urls::{LRUStems, LRUTrieMap, TaggedUrl};
 use crate::utils;
 
@@ -1011,7 +1010,7 @@ Common options:
 struct Args {
     arg_input: Option<String>,
     arg_pattern: Option<String>,
-    flag_select: Option<SelectedColumns>,
+    flag_select: Option<Selector>,
     flag_output: Option<String>,
     flag_no_headers: bool,
     flag_delimiter: Option<Delimiter>,
@@ -1037,10 +1036,10 @@ struct Args {
     flag_sep: String,
     flag_keep_unmatched: bool,
     flag_patterns: Option<String>,
-    flag_pattern_column: Option<SelectedColumns>,
-    flag_replacement_column: Option<SelectedColumns>,
+    flag_pattern_column: Option<Selector>,
+    flag_replacement_column: Option<Selector>,
     flag_add_pattern: Vec<String>,
-    flag_name_column: Option<SelectedColumns>,
+    flag_name_column: Option<Selector>,
     flag_parallel: bool,
     flag_threads: Option<usize>,
     flag_fast_parser: bool,
@@ -1445,8 +1444,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.flag_select.clone().unwrap_or_default());
+        .no_headers(args.flag_no_headers);
 
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
     let mut matches_count: usize = 0;
@@ -1498,7 +1496,11 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         let mut rdr = rconfig.simd_zero_copy_reader()?;
         let headers = rdr.byte_headers()?.clone();
 
-        let sel = rconfig.selection(&headers)?;
+        let sel = if let Some(sel) = &args.flag_select {
+            rdr.select(sel)?
+        } else {
+            Selection::full(headers.len())
+        };
 
         if !rconfig.no_headers {
             wtr.write_byte_record(&headers)?;
@@ -1530,8 +1532,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut rdr = rconfig.simd_reader()?;
 
     let mut headers = rdr.byte_headers()?.clone();
-    let sel = rconfig.selection(&headers)?;
-    let sel_mask = sel.mask(headers.len());
+
+    let sel = if let Some(sel) = &args.flag_select {
+        rdr.select(sel)?
+    } else {
+        Selection::full(headers.len())
+    };
+
+    let sel_mask = sel.mask();
 
     if let Some(column_name) = args.flag_count.as_ref().or(args.flag_flag.as_ref()) {
         headers.push_field(column_name.as_bytes());

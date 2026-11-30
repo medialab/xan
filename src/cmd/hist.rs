@@ -3,14 +3,13 @@ use std::io::{Write, stdout};
 
 use colored::Colorize;
 use jiff::{Unit, civil::Date};
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
 use crate::collections::{IndexMap, index_map::Entry, new_index_map};
 use crate::config::{Config, Delimiter};
 use crate::scales::{PowerExponent, Scale, ScaleType};
-use crate::select::SelectedColumns;
 use crate::temporal;
 use crate::utils::{self, ColorMode};
 
@@ -99,9 +98,9 @@ struct Args {
     arg_input: Option<String>,
     flag_no_headers: bool,
     flag_delimiter: Option<Delimiter>,
-    flag_field: SelectedColumns,
-    flag_label: SelectedColumns,
-    flag_value: SelectedColumns,
+    flag_field: Selector,
+    flag_label: Selector,
+    flag_value: Selector,
     flag_cols: Option<String>,
     flag_color: ColorMode,
     flag_domain_max: String,
@@ -109,7 +108,7 @@ struct Args {
     flag_name: String,
     flag_hide_percent: bool,
     flag_unit: Option<String>,
-    flag_category: Option<SelectedColumns>,
+    flag_category: Option<Selector>,
     flag_bar_size: String,
     flag_dates: bool,
     flag_compress_gaps: Option<usize>,
@@ -138,26 +137,17 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut rdr = conf.simd_reader()?;
     let headers = rdr.byte_headers()?.clone();
 
-    let err_msg = |err: String| {
+    let err_msg = |err| {
         format!(
             "{err}\nxan hist expects a field?,value,count CSV input (typically produced by `xan freq` or `xan bins`)!\nSee xan hist --help for more info."
         )
     };
 
-    let label_pos = args
-        .flag_label
-        .single_selection(&headers, !conf.no_headers)
-        .map_err(err_msg)?;
+    let label_pos = rdr.select_one(&args.flag_label).map_err(err_msg)?;
 
-    let value_pos = args
-        .flag_value
-        .single_selection(&headers, !conf.no_headers)
-        .map_err(err_msg)?;
+    let value_pos = rdr.select_one(&args.flag_value).map_err(err_msg)?;
 
-    let field_pos_option = args
-        .flag_field
-        .single_selection(&headers, !conf.no_headers)
-        .ok();
+    let field_pos_option = rdr.select_one(&args.flag_field).ok();
 
     let mut histograms = Histograms::new();
 
@@ -166,7 +156,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let category_column_index = args
         .flag_category
         .as_ref()
-        .map(|name| name.single_selection(&headers, !conf.no_headers))
+        .map(|name| rdr.select_one(name))
         .transpose()?;
 
     let mut category_colors: IndexMap<String, usize> = new_index_map();

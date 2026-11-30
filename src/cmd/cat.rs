@@ -1,13 +1,12 @@
 use std::io;
 use std::num::NonZeroUsize;
 
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
 use crate::collections::new_index_set;
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 static USAGE: &str = "
@@ -108,7 +107,7 @@ struct Args {
     cmd_cols: bool,
     arg_inputs: Vec<String>,
     flag_paths: Option<String>,
-    flag_path_column: Option<SelectedColumns>,
+    flag_path_column: Option<Selector>,
     flag_glob: Option<String>,
     flag_pad: bool,
     flag_output: Option<String>,
@@ -180,7 +179,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 }
 
 impl Args {
-    fn paths(&self) -> CliResult<Box<dyn Iterator<Item = CliResult<String>>>> {
+    fn paths(&self) -> CliResult<Box<dyn Iterator<Item = CliResult<String>> + '_>> {
         let modes = self.flag_paths.is_some() as u8
             + !self.arg_inputs.is_empty() as u8
             + self.flag_glob.is_some() as u8;
@@ -194,9 +193,10 @@ impl Args {
         if let Some(paths_path) = self.flag_paths.as_ref() {
             Config::new(&Some(paths_path.clone())).lines(&self.flag_path_column)
         } else if let Some(pattern) = self.flag_glob.as_ref() {
-            Ok(Box::new(glob::glob(pattern)?.map(|result| {
-                Ok(result.unwrap().to_string_lossy().into_owned())
-            })))
+            Ok(Box::new(utils::glob_but_for(
+                pattern,
+                self.flag_output.as_deref(),
+            )?))
         } else {
             Ok(Box::new(self.arg_inputs.clone().into_iter().map(Ok)))
         }

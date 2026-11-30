@@ -2,10 +2,11 @@ use std::borrow::Cow;
 use std::fs;
 use std::io;
 
+use simd_csv::{ByteRecord, SelectedColumn, Selection, Selector, Writer, ZeroCopyReader};
+
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
 use crate::moonblade::SelectionProgram;
-use crate::select::{SelectedColumn, SelectedColumns, Selection};
 use crate::utils;
 
 static USAGE: &str = "
@@ -200,7 +201,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     if args.flag_evaluate || args.flag_evaluate_file {
         let mut rdr = rconfig.simd_reader()?;
         let mut wtr = Config::new(&args.flag_output).simd_writer()?;
-        let mut record = simd_csv::ByteRecord::new();
+        let mut record = ByteRecord::new();
 
         let headers = rdr.byte_headers()?.clone();
 
@@ -211,7 +212,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         }
 
         let index: usize = 0;
-        let mut output_record = simd_csv::ByteRecord::new();
+        let mut output_record = ByteRecord::new();
 
         while rdr.read_byte_record(&mut record)? {
             output_record.clear();
@@ -234,12 +235,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             return Ok(());
         }
 
-        let selected_columns = SelectedColumns::parse(&args.arg_selection)?;
+        let selected_columns: Selector = args.arg_selection.as_str().parse()?;
 
         let sel = if args.flag_add_missing {
             let columns = selected_columns.selection_with_missing(&headers)?;
 
-            match Selection::from_selected_columns(&columns) {
+            match Selection::from_selected_columns(&columns, headers.len()) {
                 // Nothing is actually missing, we can use the typical path
                 Some(sel) => sel,
                 None => {
@@ -247,7 +248,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 }
             }
         } else {
-            selected_columns.selection(&headers, !rconfig.no_headers)?
+            rdr.select(&selected_columns)?
         };
 
         if !rconfig.no_headers {
@@ -257,7 +258,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         }
 
         while let Some(record) = rdr.read_byte_record()? {
-            wtr.write_zero_copy_byte_record_indices(rconfig.delimiter, &record, &sel)?;
+            wtr.write_zero_copy_byte_record_indices(rconfig.delimiter, &record, sel.as_slice())?;
         }
 
         Ok(wtr.flush()?)
@@ -265,8 +266,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 }
 
 fn write_with_missing_columns<R: io::Read, W: io::Write>(
-    mut rdr: simd_csv::ZeroCopyReader<R>,
-    mut wtr: simd_csv::Writer<W>,
+    mut rdr: ZeroCopyReader<R>,
+    mut wtr: Writer<W>,
     rconfig: &Config,
     wconfig: &Config,
     columns: &[SelectedColumn],

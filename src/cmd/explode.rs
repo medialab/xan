@@ -2,12 +2,11 @@ use std::fs;
 use std::num::NonZeroUsize;
 
 use bstr::ByteSlice;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliError;
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::serialize::AmortizedSerializer;
 use crate::utils;
 
@@ -223,7 +222,7 @@ Common options:
 
 #[derive(Deserialize)]
 struct Args {
-    arg_columns: SelectedColumns,
+    arg_columns: Selector,
     arg_input: Option<String>,
     flag_sep: String,
     flag_singularize: bool,
@@ -273,14 +272,13 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.arg_columns.clone());
+        .no_headers(args.flag_no_headers);
 
     let mut rdr = rconfig.simd_reader()?;
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
     let headers = rdr.byte_headers()?.clone();
-    let sel = rconfig.selection(&headers)?;
+    let sel = rdr.select(&args.arg_columns)?;
 
     if sel.len() > 1
         && let Some(_) = args.flag_combinations
@@ -308,7 +306,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     };
 
     // NOTE: the mask deduplicates
-    let sel_mask = sel.indexed_mask(headers.len());
+    let sel_mask = sel.indexed_mask();
 
     let new_names_opt = args
         .flag_rename
@@ -492,7 +490,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         let mut all_empty = true;
         row_index += 1;
 
-        for (i, column_index) in sel.iter().copied().enumerate() {
+        for (i, column_index) in sel.iter().enumerate() {
             let col_splits = &mut splits[i];
             let cell = &record[column_index];
             col_splits.clear();

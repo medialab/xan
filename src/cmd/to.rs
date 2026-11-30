@@ -6,14 +6,13 @@ use std::path::Path;
 use npyz::WriterBuilder;
 use pad::PadStr;
 use rust_xlsxwriter::Workbook;
-use simd_csv::{ByteRecord, StringRecord, ZeroCopyReader};
+use simd_csv::{ByteRecord, Selection, Selector, StringRecord, ZeroCopyReader};
 use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
 use crate::json::{JSONEmptyMode, JSONTypeInferrenceBuffer, OmittableAttributes};
 use crate::moonblade::DynamicNumber;
-use crate::select::{SelectedColumns, Selection};
 use crate::utils;
 use crate::xml::XMLWriter;
 
@@ -125,12 +124,12 @@ struct Args {
     arg_input: Option<String>,
     flag_output: Option<String>,
     flag_no_headers: bool,
-    flag_select: SelectedColumns,
+    flag_select: Selector,
     flag_delimiter: Option<Delimiter>,
     flag_sample_size: isize,
     flag_nulls: bool,
     flag_omit: bool,
-    flag_strings: Option<SelectedColumns>,
+    flag_strings: Option<Selector>,
     flag_dtype: String,
     flag_caption: Option<String>,
     flag_limit: Option<usize>,
@@ -170,7 +169,6 @@ impl Args {
         Config::new(&self.arg_input)
             .no_headers(self.flag_no_headers)
             .delimiter(self.flag_delimiter)
-            .select(self.flag_select.clone())
     }
 
     fn wconf(&self) -> Config {
@@ -191,10 +189,10 @@ impl Args {
         );
 
         if let Some(sel) = &self.flag_strings {
-            let indices = sel.selection(&headers, !rconf.no_headers)?;
+            let indices = rdr.select(sel)?;
 
             for index in indices.iter() {
-                inferrence_buffer.set_string(*index);
+                inferrence_buffer.set_string(index);
             }
         }
 
@@ -236,10 +234,10 @@ impl Args {
         );
 
         if let Some(sel) = &self.flag_strings {
-            let indices = sel.selection(&headers, !rconf.no_headers)?;
+            let indices = rdr.select(sel)?;
 
             for index in indices.iter() {
-                inferrence_buffer.set_string(*index);
+                inferrence_buffer.set_string(index);
             }
         }
 
@@ -554,7 +552,7 @@ impl Args {
                 .begin_2d(sel.len() as u64)?;
 
             while let Some(record) = rdr.read_byte_record()? {
-                for i in sel.iter().copied() {
+                for i in sel.iter() {
                     let cell = record.unquote(i).unwrap();
                     let f = fast_float::parse::<T, &[u8]>(cell)?;
                     writer.push(&f)?;
@@ -568,9 +566,8 @@ impl Args {
 
         let rconf = self.rconf();
         let mut rdr = rconf.simd_zero_copy_reader()?;
-        let headers = rdr.byte_headers()?;
 
-        let sel = rconf.selection(headers)?;
+        let sel = rdr.select(&self.flag_select)?;
 
         let output_path = self.flag_output.as_ref().unwrap();
 
@@ -585,10 +582,7 @@ impl Args {
         let mut rdr = self.rconf().simd_zero_copy_reader()?;
         let mut writer = self.wconf().buf_io_writer()?;
 
-        let headers = rdr.byte_headers()?.clone();
-        let column_index = self
-            .flag_select
-            .single_selection(&headers, rdr.has_headers()).map_err(|_| {
+        let column_index = rdr.select_one(&self.flag_select).map_err(|_| {
                 "Trying to convert more than a single column to text!\nUse `xan select` upstream or use -s/--select flag to restrict column selection."
             })?;
 

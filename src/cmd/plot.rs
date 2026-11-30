@@ -9,6 +9,7 @@ use std::num::NonZeroUsize;
 
 use bstr::BStr;
 use jiff::{Timestamp, Unit, ZonedDateTime as Zoned, tz::TimeZone};
+use simd_csv::{ByteRecord, Selector};
 use unicode_width::UnicodeWidthStr;
 
 use ratatui::buffer::Buffer;
@@ -24,7 +25,6 @@ use crate::collections::{HashMap, IndexMap};
 use crate::config::{Config, Delimiter};
 use crate::moonblade::agg::Welford;
 use crate::scales::{ExtentBuilder, GradientName, Scale, ScaleType};
-use crate::select::SelectedColumns;
 use crate::temporal::{
     TimeZoneArg, TimestampExt, ZonedExt, infer_temporal_granularity, parse_fuzzy_temporal,
 };
@@ -302,8 +302,8 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    arg_x: SelectedColumns,
-    arg_y: Option<SelectedColumns>,
+    arg_x: Selector,
+    arg_y: Option<Selector>,
     flag_no_headers: bool,
     flag_delimiter: Option<Delimiter>,
     flag_line: bool,
@@ -315,7 +315,7 @@ struct Args {
     flag_small_multiples: Option<NonZeroUsize>,
     flag_share_x_scale: String,
     flag_share_y_scale: Option<String>,
-    flag_category: Option<SelectedColumns>,
+    flag_category: Option<Selector>,
     flag_regression_line: bool,
     flag_marker: Marker,
     flag_granularity: Option<Granularity>,
@@ -481,16 +481,16 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     // Collecting data
     let mut rdr = rconf.simd_reader()?;
-    let headers = rdr.byte_headers()?;
+    let headers = rdr.byte_headers()?.clone();
 
-    let x_column_index = args.arg_x.single_selection(headers, !rconf.no_headers)?;
+    let x_column_index = rdr.select_one(&args.arg_x)?;
 
     let y_column_index_opt = args
         .arg_y
         .as_ref()
-        .map(|name| name.selection(headers, !rconf.no_headers))
+        .map(|name| rdr.select(name))
         .transpose()?
-        .map(|s| s.into_first().unwrap());
+        .map(|s| s.as_slice()[0]);
 
     let x_column_name = if args.flag_no_headers {
         x_column_index.to_string()
@@ -516,14 +516,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let category_column_index = args
         .flag_category
         .as_ref()
-        .map(|name| name.single_selection(headers, !rconf.no_headers))
+        .map(|name| rdr.select_one(name))
         .transpose()?;
 
     let additional_series_indices = args
         .arg_y
         .as_ref()
         .map(|names| -> CliResult<Vec<(Vec<u8>, usize)>> {
-            let sel = names.selection(headers, !rconf.no_headers)?.into_rest();
+            let sel = rdr.select(names)?.as_slice()[1..].to_vec();
 
             let info: Vec<(Vec<u8>, usize)> = if args.flag_no_headers {
                 sel.iter()
@@ -531,8 +531,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     .collect()
             } else {
                 sel.iter()
-                    .zip(sel.select(headers))
-                    .map(|(i, h)| (h.to_vec(), *i))
+                    .copied()
+                    .map(|i| (headers[i].to_vec(), i))
                     .collect()
             };
 
@@ -577,7 +577,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         )?;
     }
 
-    let mut record = simd_csv::ByteRecord::new();
+    let mut record = ByteRecord::new();
 
     let mut series_builder = if !additional_series_indices.is_empty() {
         let mut multiple_series = MultipleSeries::with_capacity(additional_series_indices.len());

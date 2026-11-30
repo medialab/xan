@@ -11,14 +11,14 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 
 use bstr::ByteSlice;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliError;
 use crate::CliResult;
-use crate::collections::ClusteredInsertHashmap;
-use crate::collections::{HashMap, hash_map::Entry};
+use crate::collections::{
+    HashMap, MRUIndexMap, hash_map::Entry, mru_map::Entry as MRUEntry, new_mru_index_map,
+};
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -186,8 +186,8 @@ struct Args {
     cmd_corpus: bool,
     cmd_cooc: bool,
     arg_input: Option<String>,
-    flag_token: Option<SelectedColumns>,
-    flag_doc: Option<SelectedColumns>,
+    flag_token: Option<Selector>,
+    flag_doc: Option<Selector>,
     flag_sep: Option<String>,
     flag_implode: bool,
     flag_tf_weight: TfWeighting,
@@ -243,15 +243,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let headers = rdr.byte_headers()?.clone();
 
     let flag_token = args.flag_token.unwrap_or_else(|| {
-        SelectedColumns::parse(if args.flag_implode { "token" } else { "tokens" }).unwrap()
+        (if args.flag_implode { "token" } else { "tokens" })
+            .parse::<Selector>()
+            .unwrap()
     });
 
-    let token_pos = flag_token.single_selection(&headers, !rconf.no_headers)?;
+    let token_pos = rdr.select_one(&flag_token)?;
 
-    let doc_sel = args
-        .flag_doc
-        .map(|s| s.selection(&headers, !rconf.no_headers))
-        .transpose()?;
+    let doc_sel = args.flag_doc.as_ref().map(|s| rdr.select(s)).transpose()?;
 
     let mut record = ByteRecord::new();
     let mut i: usize = 0;
@@ -279,8 +278,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         match (&args.flag_sep, &doc_sel, args.flag_window) {
             // Separator or not, doc column, bag-of-words model
             (_, Some(sel), None) => {
-                let mut doc_tokens: ClusteredInsertHashmap<Document, Vec<Rc<TokenRef>>> =
-                    ClusteredInsertHashmap::new();
+                let mut doc_tokens: MRUIndexMap<Document, Vec<Rc<TokenRef>>> = new_mru_index_map();
 
                 while rdr.read_byte_record(&mut record)? {
                     let doc = sel.select(&record).collect();
@@ -683,17 +681,22 @@ impl DocumentStats {
     }
 }
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 struct Vocabulary {
     token_ids: HashMap<Token, TokenID>,
     tokens: Vec<TokenStats>,
     token_count: usize,
-    documents: ClusteredInsertHashmap<Document, DocumentStats>,
+    documents: MRUIndexMap<Document, DocumentStats>,
 }
 
 impl Vocabulary {
     fn new() -> Self {
-        Self::default()
+        Self {
+            token_ids: HashMap::new(),
+            tokens: Vec::new(),
+            token_count: 0,
+            documents: new_mru_index_map(),
+        }
     }
 
     fn doc_count(&self) -> usize {
@@ -726,10 +729,20 @@ impl Vocabulary {
         let token_stats = &mut self.tokens[token_id];
         token_stats.gf += 1;
 
-        let (doc_was_inserted, doc_stats) = self
-            .documents
-            .checked_insert_with(document, DocumentStats::new);
-        let token_was_added = doc_stats.add(token_id);
+        let token_was_added;
+
+        let doc_was_inserted = match self.documents.entry(document) {
+            MRUEntry::Occupied(mut entry) => {
+                token_was_added = entry.get_mut().add(token_id);
+                false
+            }
+            MRUEntry::Vacant(entry) => {
+                let mut stats = DocumentStats::new();
+                token_was_added = stats.add(token_id);
+                entry.insert(stats);
+                true
+            }
+        };
 
         if token_was_added || doc_was_inserted {
             token_stats.df += 1;
@@ -1100,7 +1113,7 @@ fn compute_g2(x: usize, y: usize, xy: usize, n: usize) -> f64 {
 struct CooccurrenceTokenEntry {
     token: Rc<TokenRef>,
     gcf: usize,
-    cooc: ClusteredInsertHashmap<TokenID, usize>,
+    cooc: MRUIndexMap<TokenID, usize>,
 }
 
 impl CooccurrenceTokenEntry {
@@ -1108,7 +1121,7 @@ impl CooccurrenceTokenEntry {
         Self {
             token,
             gcf: 0,
-            cooc: ClusteredInsertHashmap::new(),
+            cooc: new_mru_index_map(),
         }
     }
 }

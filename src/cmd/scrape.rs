@@ -13,14 +13,13 @@ use flate2::read::MultiGzDecoder;
 use lazy_static::lazy_static;
 use pariter::IteratorExt;
 use regex::bytes::Regex;
-use scraper::{Html, Selector};
+use scraper::{Html, Selector as CSSSelector};
 use serde_json::{Map, Value};
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selection, Selector as CSVSelector};
 use url::Url;
 
 use crate::config::{Config, Delimiter};
 use crate::moonblade::{DynamicValue, ScrapedRecords, ScrapingProgram, ScrapingRunMode};
-use crate::select::{SelectedColumns, Selection};
 use crate::serialize::AmortizedSerializer;
 use crate::urls::should_follow_href;
 use crate::utils;
@@ -290,12 +289,12 @@ lazy_static! {
         Regex::new(r#"<a[^>]*\shref=(?:"([^"]*)"|'([^']*)'|([^\s>]*))[^>]*>"#).unwrap();
 
     // Selectors
-    static ref HEAD_SELECTOR: Selector = Selector::parse("head").unwrap();
-    static ref TITLE_SELECTOR: Selector = Selector::parse("title").unwrap();
-    static ref CANONICAL_SELECTOR: Selector =
-        Selector::parse("link[rel=canonical]").unwrap();
-    static ref JSON_LD_SELECTOR: Selector = Selector::parse("script[type=\"application/ld+json\"]").unwrap();
-    static ref IMG_SELECTOR: Selector = Selector::parse("img[src]").unwrap();
+    static ref HEAD_SELECTOR: CSSSelector = CSSSelector::parse("head").unwrap();
+    static ref TITLE_SELECTOR: CSSSelector = CSSSelector::parse("title").unwrap();
+    static ref CANONICAL_SELECTOR: CSSSelector =
+        CSSSelector::parse("link[rel=canonical]").unwrap();
+    static ref JSON_LD_SELECTOR: CSSSelector = CSSSelector::parse("script[type=\"application/ld+json\"]").unwrap();
+    static ref IMG_SELECTOR: CSSSelector = CSSSelector::parse("img[src]").unwrap();
 }
 
 fn looks_like_html(bytes: &[u8]) -> bool {
@@ -894,9 +893,9 @@ struct Args {
     cmd_images: bool,
     arg_inputs: Vec<String>,
     flag_paths: Option<String>,
-    flag_path_column: Option<SelectedColumns>,
+    flag_path_column: Option<CSVSelector>,
     flag_docs: Option<String>,
-    flag_doc_column: Option<SelectedColumns>,
+    flag_doc_column: Option<CSVSelector>,
     flag_stdin_doc: bool,
     flag_glob: Option<String>,
     flag_delimiter: Option<Delimiter>,
@@ -907,9 +906,9 @@ struct Args {
     flag_foreach: bool,
     flag_foreach_selector: Option<String>,
     flag_encoding: Option<String>,
-    flag_url_column: Option<SelectedColumns>,
+    flag_url_column: Option<CSVSelector>,
     flag_input_dir: String,
-    flag_select: Option<SelectedColumns>,
+    flag_select: Option<CSVSelector>,
     flag_keep_docs: bool,
     flag_parallel: bool,
     flag_threads: Option<usize>,
@@ -950,7 +949,9 @@ impl Args {
             if let Some(selector) = self
                 .flag_foreach_selector
                 .as_ref()
-                .map(|css| Selector::parse(css).map_err(|_| format!("invalid CSS selector: {css}")))
+                .map(|css| {
+                    CSSSelector::parse(css).map_err(|_| format!("invalid CSS selector: {css}"))
+                })
                 .transpose()?
             {
                 ScrapingRunMode::PluralWithSelector(selector)
@@ -997,7 +998,7 @@ impl Args {
             // CSV input
             else {
                 let mut reader = conf.simd_reader()?;
-                let headers = reader.byte_headers()?;
+                let headers = reader.byte_headers()?.clone();
 
                 let sel = if self.flag_paths.is_some() {
                     self.flag_path_column.as_ref().unwrap()
@@ -1007,18 +1008,18 @@ impl Args {
                     Err("--docs requires --doc-column!")?
                 };
 
-                let i = sel.single_selection(headers, !conf.no_headers)?;
+                let i = reader.select_one(sel)?;
                 let encoding = self.encoding()?;
 
                 let url_column_index_opt = self
                     .flag_url_column
                     .as_ref()
-                    .map(|url_sel| url_sel.single_selection(headers, !conf.no_headers))
+                    .map(|url_sel| reader.select_one(url_sel))
                     .transpose()?;
 
                 Ok((
                     !conf.no_headers,
-                    headers.clone(),
+                    headers,
                     if self.flag_docs.is_some() {
                         InputMode::Document(i)
                     } else {
@@ -1062,14 +1063,16 @@ impl Args {
                 true,
                 ByteRecord::from(["path"]),
                 InputMode::Path,
-                Box::new(glob::glob(pattern)?.map(|result| match result {
-                    Ok(p) => {
-                        let p = p.to_string_lossy().into_owned();
-                        let dummy_record = ByteRecord::from([&p]);
-                        Ok(InputPayload::Path(p, dummy_record).into())
-                    }
-                    Err(e) => Err(CliError::from(e)),
-                })),
+                Box::new(
+                    utils::glob_but_for::<CliError>(pattern, self.flag_output.as_deref())?.map(
+                        |result| {
+                            result.map(|p| {
+                                let dummy_record = ByteRecord::from([&p]);
+                                InputPayload::Path(p, dummy_record).into()
+                            })
+                        },
+                    ),
+                ),
             ))
         } else if self.flag_stdin_doc {
             // Stdin doc
@@ -1155,7 +1158,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     };
 
     let mut sel = if let Some(s) = &args.flag_select {
-        s.selection(&headers, has_headers)?
+        s.select(&headers, has_headers)?
     } else {
         Selection::full(headers.len())
     };
@@ -1164,16 +1167,11 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     if let InputMode::Document(i) = input_mode {
         if args.flag_keep_docs {
-            if !sel.contains(i) {
-                sel = sel.iter().copied().chain([i]).collect::<Vec<_>>().into();
+            if !sel.contains(&i) {
+                sel.push(i);
             }
         } else if args.flag_select.is_none() {
-            sel = sel
-                .iter()
-                .copied()
-                .filter(|j| i != *j)
-                .collect::<Vec<_>>()
-                .into();
+            sel = Selection::without(i, headers.len())
         }
     }
 

@@ -4,12 +4,11 @@ use std::fmt;
 use std::hash::Hash;
 
 use heavykeeper::CuckooTopK;
+use phylacter::TopKHeap;
 use rayon::prelude::*;
 use topk::FilteredSpaceSaving;
 
 use crate::collections::HashMap;
-
-use super::heap::TopKHeap;
 
 #[derive(Debug, Clone)]
 pub struct ExactCounter<K: Eq + Hash + Send + Ord> {
@@ -65,7 +64,7 @@ impl<K: Eq + Hash + Send + Ord> ExactCounter<K> {
         }
 
         // Else, we use a heap
-        let mut heap: TopKHeap<(u64, Reverse<K>)> = TopKHeap::with_capacity(k);
+        let mut heap: TopKHeap<(u64, Reverse<K>)> = TopKHeap::new(k);
         let mut total: u64 = 0;
 
         for (value, count) in self.map {

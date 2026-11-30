@@ -3,12 +3,11 @@ use std::num::NonZeroUsize;
 
 use colored::Colorize;
 use regex::{Captures, RegexBuilder, escape};
-use simd_csv::{ByteRecord, StringRecord};
+use simd_csv::{ByteRecord, Selector, StringRecord};
 use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils::{self, ColorMode};
 
 static USAGE: &str = "
@@ -84,7 +83,7 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    flag_select: SelectedColumns,
+    flag_select: Selector,
     flag_limit: Option<NonZeroUsize>,
     flag_condense: bool,
     flag_wrap: bool,
@@ -94,7 +93,7 @@ struct Args {
     flag_rainbow: bool,
     flag_csv: bool,
     flag_color: ColorMode,
-    flag_split: Option<SelectedColumns>,
+    flag_split: Option<Selector>,
     flag_sep: String,
     flag_highlight_regex: Option<String>,
     flag_highlight: bool,
@@ -137,15 +136,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.flag_select.clone());
+        .no_headers(args.flag_no_headers);
 
     let mut record_index: usize = 0;
 
     if args.flag_csv {
         let mut rdr = rconfig.simd_reader()?;
         let byte_headers = rdr.byte_headers()?.clone();
-        let sel = rconfig.selection(&byte_headers)?;
+        let sel = rdr.select(&args.flag_select)?;
 
         let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
@@ -181,13 +179,13 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     let mut rdr = rconfig.simd_reader()?;
+    let sel = rdr.select(&args.flag_select)?;
     let byte_headers = rdr.byte_headers()?;
-    let sel = rconfig.selection(byte_headers)?;
 
     let split_sel_opt = args
         .flag_split
         .map(|cols| {
-            cols.selection(
+            cols.select(
                 &sel.select(byte_headers).collect::<ByteRecord>(),
                 !rconfig.no_headers,
             )
@@ -332,7 +330,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             }
 
             // Split cell
-            if matches!(&split_sel_opt, Some(split_sel) if !cell.is_empty() && split_sel.contains(i))
+            if matches!(&split_sel_opt, Some(split_sel) if !cell.is_empty() && split_sel.contains(&i))
             {
                 let mut first: bool = true;
 

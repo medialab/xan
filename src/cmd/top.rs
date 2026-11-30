@@ -2,13 +2,13 @@ use std::iter::once;
 use std::num::NonZeroUsize;
 
 use ordered_float::NotNan;
-use simd_csv::ByteRecord;
+use phylacter::{ByteKey, TopKHeapMapWithTies, cmp::MaybeReverse};
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
-use crate::collections::{ClusteredInsertHashmap, DynamicOrd, TopKHeapMapWithTies};
+use crate::collections::{MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -120,13 +120,13 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    arg_column: SelectedColumns,
+    arg_column: Selector,
     flag_no_headers: bool,
     flag_output: Option<String>,
     flag_delimiter: Option<Delimiter>,
     flag_limit: NonZeroUsize,
     flag_reverse: bool,
-    flag_groupby: Option<SelectedColumns>,
+    flag_groupby: Option<Selector>,
     flag_sorted: bool,
     flag_rank: Option<String>,
     flag_ties: bool,
@@ -143,6 +143,140 @@ impl Args {
             Value::new_float(cell)
         }
     }
+}
+
+fn run_impl<const REVERSE: bool>(args: Args) -> CliResult<()> {
+    let rconf = Config::new(&args.arg_input)
+        .delimiter(args.flag_delimiter)
+        .no_headers(args.flag_no_headers);
+
+    let mut rdr = rconf.simd_reader()?;
+    let headers = rdr.byte_headers()?.clone();
+    let score_column = rdr.select_one(&args.arg_column)?;
+
+    let groupby_sel_opt = args
+        .flag_groupby
+        .as_ref()
+        .map(|cols| rdr.select(cols))
+        .transpose()?;
+
+    let mut wtr = Config::new(&args.flag_output).simd_writer()?;
+
+    if !rconf.no_headers {
+        if let Some(name) = &args.flag_rank {
+            wtr.write_record(once(name.as_bytes()).chain(headers.iter()))?;
+        } else {
+            wtr.write_byte_record(&headers)?;
+        }
+    }
+
+    if let Some(sel) = &groupby_sel_opt {
+        let mut record = ByteRecord::new();
+
+        if args.flag_sorted {
+            let mut heap = TopKHeapMapWithTies::<MaybeReverse<Value, REVERSE>, ByteRecord>::new(
+                usize::from(args.flag_limit),
+                args.flag_ties,
+            );
+            let mut buffer: Vec<ByteRecord> = Vec::with_capacity(args.flag_limit.get());
+
+            let mut flush =
+                |heap: &mut TopKHeapMapWithTies<MaybeReverse<Value, REVERSE>, ByteRecord>,
+                 buffer: &mut Vec<ByteRecord>|
+                 -> CliResult<()> {
+                    buffer.clear();
+
+                    while let Some((_, record)) = heap.pop() {
+                        buffer.push(record);
+                    }
+
+                    buffer.reverse();
+
+                    for (i, record) in buffer.iter().enumerate() {
+                        if args.flag_rank.is_some() {
+                            wtr.write_record(
+                                once((i + 1).to_string().as_bytes()).chain(record.iter()),
+                            )?;
+                        } else {
+                            wtr.write_byte_record(record)?;
+                        }
+                    }
+
+                    Ok(())
+                };
+
+            let mut current_group_opt: Option<ByteKey> = None;
+
+            while rdr.read_byte_record(&mut record)? {
+                if let Some(score) = args.new_value(&record[score_column]) {
+                    let group = sel.select(&record).collect();
+
+                    match &current_group_opt {
+                        Some(current_group) if current_group != &group => {
+                            flush(&mut heap, &mut buffer)?;
+                        }
+                        _ => (),
+                    };
+
+                    heap.push_with(MaybeReverse(score), || record.clone());
+                    current_group_opt = Some(group);
+                }
+            }
+
+            flush(&mut heap, &mut buffer)?;
+        } else {
+            let mut groups: MRUIndexMap<
+                ByteKey,
+                TopKHeapMapWithTies<MaybeReverse<Value, REVERSE>, ByteRecord>,
+            > = new_mru_index_map();
+
+            while rdr.read_byte_record(&mut record)? {
+                if let Some(score) = args.new_value(&record[score_column]) {
+                    let group = sel.select(&record).collect();
+
+                    let heap = groups.insert_with(group, || {
+                        TopKHeapMapWithTies::new(usize::from(args.flag_limit), args.flag_ties)
+                    });
+
+                    heap.push_with(MaybeReverse(score), || record.clone());
+                }
+            }
+
+            for heap in groups.into_values() {
+                for (i, (_, record)) in heap.into_sorted_vec().into_iter().enumerate() {
+                    if args.flag_rank.is_some() {
+                        wtr.write_record(
+                            once((i + 1).to_string().as_bytes()).chain(record.iter()),
+                        )?;
+                    } else {
+                        wtr.write_byte_record(&record)?;
+                    }
+                }
+            }
+        }
+    } else {
+        let mut record = ByteRecord::new();
+        let mut heap = TopKHeapMapWithTies::<MaybeReverse<Value, REVERSE>, ByteRecord>::new(
+            usize::from(args.flag_limit),
+            args.flag_ties,
+        );
+
+        while rdr.read_byte_record(&mut record)? {
+            if let Some(score) = args.new_value(&record[score_column]) {
+                heap.push_with(MaybeReverse(score), || record.clone());
+            }
+        }
+
+        for (i, (_, record)) in heap.into_sorted_vec().into_iter().enumerate() {
+            if args.flag_rank.is_some() {
+                wtr.write_record(once((i + 1).to_string().as_bytes()).chain(record.iter()))?;
+            } else {
+                wtr.write_byte_record(&record)?;
+            }
+        }
+    }
+
+    Ok(wtr.flush()?)
 }
 
 pub fn run(argv: &[&str]) -> CliResult<()> {
@@ -170,138 +304,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         return parallel_args.run();
     }
 
-    let rconf = Config::new(&args.arg_input)
-        .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.arg_column.clone());
-
-    let mut rdr = rconf.simd_reader()?;
-    let headers = rdr.byte_headers()?;
-    let score_column = rconf.single_selection(headers)?;
-
-    let groupby_sel_opt = args
-        .flag_groupby
-        .as_ref()
-        .map(|cols| cols.selection(headers, !rconf.no_headers))
-        .transpose()?;
-
-    let mut wtr = Config::new(&args.flag_output).simd_writer()?;
-
-    if !rconf.no_headers {
-        if let Some(name) = &args.flag_rank {
-            wtr.write_record(once(name.as_bytes()).chain(headers.iter()))?;
-        } else {
-            wtr.write_byte_record(headers)?;
-        }
-    }
-
-    if let Some(sel) = &groupby_sel_opt {
-        let mut record = ByteRecord::new();
-
-        if args.flag_sorted {
-            let mut heap = TopKHeapMapWithTies::<DynamicOrd<Value>, ByteRecord>::with_capacity(
-                usize::from(args.flag_limit),
-                args.flag_ties,
-            );
-            let mut buffer: Vec<ByteRecord> = Vec::with_capacity(args.flag_limit.get());
-
-            let mut flush = |heap: &mut TopKHeapMapWithTies<DynamicOrd<Value>, ByteRecord>,
-                             buffer: &mut Vec<ByteRecord>|
-             -> CliResult<()> {
-                buffer.clear();
-
-                while let Some((_, record)) = heap.pop() {
-                    buffer.push(record);
-                }
-
-                buffer.reverse();
-
-                for (i, record) in buffer.iter().enumerate() {
-                    if args.flag_rank.is_some() {
-                        wtr.write_record(
-                            once((i + 1).to_string().as_bytes()).chain(record.iter()),
-                        )?;
-                    } else {
-                        wtr.write_byte_record(record)?;
-                    }
-                }
-
-                Ok(())
-            };
-
-            let mut current_group_opt: Option<ByteRecord> = None;
-
-            while rdr.read_byte_record(&mut record)? {
-                if let Some(score) = args.new_value(&record[score_column]) {
-                    let group: ByteRecord = sel.select(&record).collect();
-
-                    match &current_group_opt {
-                        Some(current_group) if current_group != &group => {
-                            flush(&mut heap, &mut buffer)?;
-                        }
-                        _ => (),
-                    };
-
-                    heap.push_with(DynamicOrd::new(score, args.flag_reverse), || record.clone());
-                    current_group_opt = Some(group);
-                }
-            }
-
-            flush(&mut heap, &mut buffer)?;
-        } else {
-            let mut groups: ClusteredInsertHashmap<
-                ByteRecord,
-                TopKHeapMapWithTies<DynamicOrd<Value>, ByteRecord>,
-            > = ClusteredInsertHashmap::new();
-
-            while rdr.read_byte_record(&mut record)? {
-                if let Some(score) = args.new_value(&record[score_column]) {
-                    let group = sel.select(&record).collect();
-
-                    let heap = groups.insert_with(group, || {
-                        TopKHeapMapWithTies::with_capacity(
-                            usize::from(args.flag_limit),
-                            args.flag_ties,
-                        )
-                    });
-
-                    heap.push_with(DynamicOrd::new(score, args.flag_reverse), || record.clone());
-                }
-            }
-
-            for heap in groups.into_values() {
-                for (i, (_, record)) in heap.into_sorted_vec().into_iter().enumerate() {
-                    if args.flag_rank.is_some() {
-                        wtr.write_record(
-                            once((i + 1).to_string().as_bytes()).chain(record.iter()),
-                        )?;
-                    } else {
-                        wtr.write_byte_record(&record)?;
-                    }
-                }
-            }
-        }
+    if args.flag_reverse {
+        run_impl::<true>(args)
     } else {
-        let mut record = ByteRecord::new();
-        let mut heap = TopKHeapMapWithTies::<DynamicOrd<Value>, ByteRecord>::with_capacity(
-            usize::from(args.flag_limit),
-            args.flag_ties,
-        );
-
-        while rdr.read_byte_record(&mut record)? {
-            if let Some(score) = args.new_value(&record[score_column]) {
-                heap.push_with(DynamicOrd::new(score, args.flag_reverse), || record.clone());
-            }
-        }
-
-        for (i, (_, record)) in heap.into_sorted_vec().into_iter().enumerate() {
-            if args.flag_rank.is_some() {
-                wtr.write_record(once((i + 1).to_string().as_bytes()).chain(record.iter()))?;
-            } else {
-                wtr.write_byte_record(&record)?;
-            }
-        }
+        run_impl::<false>(args)
     }
-
-    Ok(wtr.flush()?)
 }

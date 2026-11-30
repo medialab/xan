@@ -1,10 +1,11 @@
 use std::num::NonZeroUsize;
 
+use simd_csv::{ByteRecord, Selector};
+
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
 use crate::config::{Config, Delimiter};
 use crate::moonblade::AggregationProgram;
-use crate::select::SelectedColumns;
 use crate::utils;
 
 // NOTE: what was tried for parallelization:
@@ -199,9 +200,9 @@ struct Args {
     flag_no_headers: bool,
     flag_output: Option<String>,
     flag_delimiter: Option<Delimiter>,
-    flag_along_rows: Option<SelectedColumns>,
-    flag_along_cols: Option<SelectedColumns>,
-    flag_along_matrix: Option<SelectedColumns>,
+    flag_along_rows: Option<Selector>,
+    flag_along_cols: Option<Selector>,
+    flag_along_matrix: Option<Selector>,
     flag_parallel: bool,
     flag_threads: Option<NonZeroUsize>,
 }
@@ -248,25 +249,25 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let mut rdr = rconf.simd_reader()?;
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
-    let headers = rdr.byte_headers()?;
+    let headers = rdr.byte_headers()?.clone();
 
-    let mut program = AggregationProgram::parse(&args.arg_expression, headers, rconf.no_headers)?;
+    let mut program = AggregationProgram::parse(&args.arg_expression, &headers, rconf.no_headers)?;
 
     // --along-rows
     if let Some(cols) = &args.flag_along_rows {
-        let sel = cols.selection(headers, !rconf.no_headers)?;
+        let sel = rdr.select(cols)?;
 
         if !rconf.no_headers {
             wtr.write_record(headers.iter().chain(program.headers()))?;
         }
 
-        let mut record = simd_csv::ByteRecord::new();
+        let mut record = ByteRecord::new();
         let mut row_index: usize = 0;
 
         while rdr.read_byte_record(&mut record)? {
             program.clear();
 
-            for col_index in sel.iter().copied() {
+            for col_index in &sel {
                 program.run_with_col_index(row_index, col_index, &record)?;
             }
 
@@ -279,17 +280,17 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
     // --along-cols
     else if let Some(cols) = &args.flag_along_cols {
-        let mut sel = cols.selection(headers, !rconf.no_headers)?;
+        let mut sel = rdr.select(cols)?;
         sel.dedup();
 
         if !program.has_single_expr() {
             Err("expected a single aggregation clause!")?;
         }
 
-        let mut record = simd_csv::ByteRecord::new();
+        let mut record = ByteRecord::new();
 
         if !rconf.no_headers {
-            for name in sel.select(headers) {
+            for name in sel.select(&headers) {
                 record.push_field(name);
             }
 
@@ -300,7 +301,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         let mut row_index: usize = 0;
 
         while rdr.read_byte_record(&mut record)? {
-            for (col_index, p) in sel.iter().copied().zip(programs.iter_mut()) {
+            for (col_index, p) in sel.iter().zip(programs.iter_mut()) {
                 p.run_with_col_index(row_index, col_index, &record)?;
             }
 
@@ -317,17 +318,17 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
     // --along-matrix
     else if let Some(cols) = &args.flag_along_matrix {
-        let sel = cols.selection(headers, !rconf.no_headers)?;
+        let sel = rdr.select(cols)?;
 
         if !rconf.no_headers {
             wtr.write_record(program.headers())?;
         }
 
-        let mut record = simd_csv::ByteRecord::new();
+        let mut record = ByteRecord::new();
         let mut row_index: usize = 0;
 
         while rdr.read_byte_record(&mut record)? {
-            for col_index in sel.iter().copied() {
+            for col_index in &sel {
                 program.run_with_col_index(row_index, col_index, &record)?;
             }
 
@@ -341,7 +342,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         // NOTE: we always write headers, because we basically emit a new file
         wtr.write_record(program.headers())?;
 
-        let mut record = simd_csv::ByteRecord::new();
+        let mut record = ByteRecord::new();
         let mut index: usize = 0;
 
         while rdr.read_byte_record(&mut record)? {

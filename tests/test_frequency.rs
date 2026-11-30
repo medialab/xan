@@ -175,10 +175,10 @@ fn frequency_groubby() {
 
     let expected = vec![
         svec!["field", "name", "value", "count"],
-        svec!["color", "mary", "red", "3"],
-        svec!["color", "mary", "purple", "1"],
         svec!["color", "john", "blue", "2"],
         svec!["color", "john", "yellow", "1"],
+        svec!["color", "mary", "red", "3"],
+        svec!["color", "mary", "purple", "1"],
     ];
     assert_eq!(got, expected);
 
@@ -193,10 +193,10 @@ fn frequency_groubby() {
 
     let expected = vec![
         svec!["field", "name", "value", "count"],
-        svec!["color", "mary", "red", "3"],
-        svec!["color", "mary", "<rest>", "1"],
         svec!["color", "john", "blue", "2"],
         svec!["color", "john", "<rest>", "1"],
+        svec!["color", "mary", "red", "3"],
+        svec!["color", "mary", "<rest>", "1"],
     ];
     assert_eq!(got, expected);
 
@@ -212,8 +212,8 @@ fn frequency_groubby() {
 
     let expected = vec![
         svec!["field", "name", "value", "count"],
-        svec!["color", "mary", "red", "3"],
         svec!["color", "john", "blue", "2"],
+        svec!["color", "mary", "red", "3"],
     ];
     assert_eq!(got, expected);
 }
@@ -242,15 +242,15 @@ fn frequency_groubby_multiselect() {
 
     let expected = vec![
         svec!["field", "name", "value", "count"],
-        svec!["animal", "mary", "snake", "2"],
-        svec!["animal", "mary", "yak", "2"],
         svec!["animal", "john", "chicken", "1"],
         svec!["animal", "john", "crocodile", "1"],
         svec!["animal", "john", "yak", "1"],
-        svec!["color", "mary", "red", "3"],
-        svec!["color", "mary", "purple", "1"],
+        svec!["animal", "mary", "snake", "2"],
+        svec!["animal", "mary", "yak", "2"],
         svec!["color", "john", "blue", "2"],
         svec!["color", "john", "yellow", "1"],
+        svec!["color", "mary", "red", "3"],
+        svec!["color", "mary", "purple", "1"],
     ];
     assert_eq!(got, expected);
 }

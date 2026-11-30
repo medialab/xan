@@ -2306,9 +2306,13 @@ dependencies = [
 
 [[package]]
 name = "phylacter"
-version = "0.3.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f0d0a09f56eb99630b4e2cfc0f59d9a62c9c586a9b99bdc4ee493d7129e5ba9"
+checksum = "35202e4499cd405d15485074e03613846cf453536af402cdeeba6eb524c27fb4"
+dependencies = [
+ "indexmap",
+ "serde_core",
+]
 
 [[package]]
 name = "pin-project-lite"
@@ -2901,11 +2905,12 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "simd-csv"
-version = "0.17.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b93411d676d860426a7d53ae4691ea55612a6a9daf38d3a03a8b5a602762e126"
+checksum = "1baec7903b952a258ac20c442b14b56eee3501e1f827c6611ac269d729f926c0"
 dependencies = [
  "memchr",
+ "serde_core",
  "simdutf8",
 ]
 

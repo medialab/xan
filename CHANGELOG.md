@@ -21,6 +21,7 @@ The **laminated** update.
 * Better integration of value post-processing in `xan scrape -e` DSL.
 * `xan scrape -F/--foreach` becomes `-S/--foreach-selector`.
 * Moonblade `//` becomes infix `idiv` and `//` can now be used as well as `#` to write comments.
+* Renaming moonblade `isfile` function to `is_file`.
 
 *Features*
 
@@ -28,8 +29,7 @@ The **laminated** update.
 * `xan count` & `xan headers` parquet integration.
 * Adding `xan count --row-groups`.
 * Adding `xan matrix bivar`.
-* Adding the `ord`, `chr`, `chars` & `graphemes` moonblade functions.
-* Adding the `coalesce` moonblade function.
+* Adding the `is_empty`, `to_iso_timestamp`, `coalesce`, `ord`, `chr`, `chars` & `graphemes` moonblade functions.
 * Adding `xan from -f=ndjson -p/-t`.
 * Adding `xan from -f=parquet -s/--select & --row-group-index`.
 * Adding `xan from -D/--output-delimiter`.
@@ -47,6 +47,8 @@ The **laminated** update.
 * Adding `xan matrix --normalize`.
 * Adding `xan join --strict`.
 * Adding `xan parallel map --inplace, --replace, --atomicity & --tmp-dir`.
+* Adding support for Zstandard seekable format.
+* Adding `xan c` alias for `xan count`.
 
 *Fixes*
 
@@ -66,6 +68,11 @@ The **laminated** update.
 * Fixing performance issues when calling a command with a lot of positional arguments (e.g. 10k paths to `xan scrape`).
 * Fixing `xan explode --evaluate --drop-empty` semantics.
 * Fixing `xan bivar` to abide by correct coordinates and flip y axis to fit intuition.
+* Fixing moonblade negative string indexing.
+* Commands with `--glob` flag will filter out path given to `-o/--output`.
+* Fixing commands parsing partial dates vs. timestamps.
+* Fixing `xan split -c & --segments`.
+* Fixing `xan p top -T/--ties`.
 
 *Performance*
 
@@ -78,6 +85,12 @@ The **laminated** update.
 * Improving performance of `xan explode -e`.
 * Improving performance of `xan matrix`.
 * Improving performance of `xan from -f=(parquet|ndjson|npy)`.
+* Improving performance of `xan join`, `xan dedup`, `xan top`, `xan blank`, `xan window'` & `xan sample` by optimizing allocations.
+
+*Quality of Life*
+
+* `xan headers` will now also report common headers when file diverge.
+* Friendlier consistent group ordering across commands.
 
 ## 0.61.0
 
