@@ -1058,10 +1058,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
                 if (args.flag_hide_index || i > 0)
                     && let Some(last_record) = &last_record_opt
+                    && cell != &last_record[col.index]
                 {
-                    if cell != &last_record[col.index] {
-                        colorized = colorized.reversed();
-                    }
+                    colorized = colorized.reversed();
                 }
 
                 colorized
