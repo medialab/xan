@@ -678,6 +678,9 @@ parallel top options:
     -T, --ties            Keep all rows tied for last. Will therefore
                           consume O(k + t) memory, t being the number of ties.
 
+parallel agg/groupby options:
+    -f, --evaluate-file  Read evaluation expression from a file instead.
+
 parallel map options:
     --inplace              Replace target files, without changing their names, instead
                            of adding new ones beside them.
@@ -751,6 +754,7 @@ pub struct Args {
     pub flag_lexicographic: bool,
     pub flag_rank: Option<String>,
     pub flag_ties: bool,
+    flag_evaluate_file: bool,
     flag_inplace: bool,
     flag_replace: bool,
     flag_tmp_dir: Option<String>,
@@ -773,6 +777,10 @@ impl Args {
 
         if let Some(path) = &self.flag_run {
             self.flag_preprocess = Some(fs::read_to_string(path)?);
+        }
+
+        if self.flag_evaluate_file {
+            self.arg_expr = Some(fs::read_to_string(self.arg_expr.as_ref().unwrap())?);
         }
 
         // We cannot --inplace or --replace when chunking
