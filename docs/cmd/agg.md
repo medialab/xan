@@ -157,6 +157,7 @@ Usage:
     xan agg --help
 
 agg options:
+    -f, --evaluate-file        Read aggregation expression from a file instead.
     -R, --along-rows <cols>    Aggregate a selection of columns for each row
                                instead of the whole file.
     -C, --along-cols <cols>    Aggregate a selection of columns the same way and
