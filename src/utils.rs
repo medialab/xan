@@ -22,7 +22,6 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::temporal;
 
 pub fn version() -> String {
@@ -144,7 +143,6 @@ pub fn many_configs(
     inps: &[String],
     delim: Option<Delimiter>,
     no_headers: bool,
-    select: Option<&SelectedColumns>,
 ) -> Result<Vec<Config>, String> {
     let mut inps = inps.to_vec();
     if inps.is_empty() {
@@ -153,15 +151,9 @@ pub fn many_configs(
     let confs = inps
         .into_iter()
         .map(|p| {
-            let mut conf = Config::new(&Some(p))
+            Config::new(&Some(p))
                 .delimiter(delim)
-                .no_headers(no_headers);
-
-            if let Some(sel) = select {
-                conf = conf.select(sel.clone());
-            }
-
-            conf
+                .no_headers(no_headers)
         })
         .collect::<Vec<_>>();
     errif_greater_one_stdin(&confs)?;

@@ -8,13 +8,12 @@ use paltoquet::tokenizers::{
 };
 use pariter::IteratorExt;
 use regex::Regex;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::collections::{HashMap, HashSet};
 use crate::config::{Config, Delimiter};
 use crate::moonblade::{GlobalVariables, Program};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 fn get_stemmer(name: &str) -> Result<fn(&str) -> Cow<str>, String> {
@@ -191,7 +190,7 @@ Common options:
 
 #[derive(Deserialize)]
 struct Args {
-    arg_column: SelectedColumns,
+    arg_column: Selector,
     arg_input: Option<String>,
     cmd_words: bool,
     cmd_sentences: bool,
@@ -219,8 +218,8 @@ struct Args {
     flag_ngrams_sep: String,
     flag_stemmer: Option<String>,
     flag_vocab: Option<String>,
-    flag_vocab_token: SelectedColumns,
-    flag_vocab_token_id: Option<SelectedColumns>,
+    flag_vocab_token: Selector,
+    flag_vocab_token_id: Option<Selector>,
     flag_uniq: bool,
     flag_flatmap: Option<String>,
     flag_aerated: bool,
@@ -262,8 +261,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.arg_column.clone());
+        .no_headers(args.flag_no_headers);
 
     let ngrams = args
         .flag_ngrams
@@ -281,7 +279,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
     let mut headers = rdr.byte_headers()?.clone();
-    let col_index = rconfig.single_selection(&headers)?;
+    let col_index = rdr.select_one(&args.arg_column)?;
 
     let flatmap_program_opt = args
         .flag_flatmap
@@ -372,18 +370,16 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let whitelist_opt = args
         .flag_vocab
         .map(|path| -> CliResult<TokenWhitelist> {
-            let config = Config::new(&Some(path)).select(args.flag_vocab_token);
+            let config = Config::new(&Some(path));
             let mut vocab_reader = config.simd_reader()?;
-            let vocab_headers = vocab_reader.byte_headers()?;
 
-            let token_pos = config.single_selection(vocab_headers)?;
+            let token_pos = vocab_reader.select_one(&args.flag_vocab_token)?;
 
             let mut vocab_record = ByteRecord::new();
 
             if let Some(vocab_token_id) = args.flag_vocab_token_id {
                 let mut whitelist = HashMap::new();
-                let token_id_pos =
-                    vocab_token_id.single_selection(vocab_headers, !rconfig.no_headers)?;
+                let token_id_pos = vocab_reader.select_one(&vocab_token_id)?;
 
                 while vocab_reader.read_byte_record(&mut vocab_record)? {
                     let token = String::from_utf8(vocab_record[token_pos].to_vec()).unwrap();

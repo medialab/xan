@@ -202,6 +202,7 @@ add(trim(name) | len, 2)    - Can be used anywhere
 - **contains**(*list*, *item*) -> `bool`: If target is a string: return whether substring can be found in it or return whether given regular expression matched.<br>If target is a list, returns whether given item was found in it.<br>If target is a map, returns whether given key was found in it.
 - **contains**(*map*, *key*) -> `bool`: If target is a string: return whether substring can be found in it or return whether given regular expression matched.<br>If target is a list, returns whether given item was found in it.<br>If target is a map, returns whether given key was found in it.
 - **first**(*seq*) -> `T`: Get first char of string or first item of list.
+- **is_empty**(*seq*) -> `bool`: Returns whether target is empty.
 - **last**(*seq*) -> `T`: Get last char of string or first item of list.
 - **len**(*seq*) -> `int`: Get number of chars in string or number of items in list.
 - **get**(*string*, *index*, *default?*) -> `any`: If target is a string, return the nth unicode char. If target is a list, return the nth item. Indices are zero-based and can be negative to access items in reverse. If target is a map, return the value associated with given key. All variants can also take a default value when desired item is not found.
@@ -244,6 +245,7 @@ add(trim(name) | len, 2)    - Can be used anywhere
 - **now**() -> `zoned_datetime`: Return current datetime in local timezone.
 - **from_timestamp**(*int_or_float*) -> `zoned_datetime`: Interpret given int as seconds timestamp, or given float as seconds timestamp with fractional subseconds component.
 - **from_timestamp_ms**(*int*) -> `zoned_datetime`: Interpret given int as milliseconds timestamp.
+- **to_iso_timestamp**(*zoned_datetime*) -> `string`: Convert given datetime to an ISO format timestamp (e.g. 2007-08-21T12:24:09Z). Will error if given datetime has no timezone info.
 - **to_timestamp**(*zoned_datetime*) -> `int_or_float`: Convert given datetime to seconds timestamp or seconds with fractional subseconds timestamp if datetime has enough precision. Will error if given datetime has no timezone info.
 - **to_timestamp_ms**(*zoned_datetime*) -> `int`: Convert given datetime to milliseconds timestamp. Will error if given datetime has no timezone info.
 - **earliest**(*t1*, *t2*, *\*tn*) -> `temporal`: Return the earliest point in time. Expects homogeneous types (all dates, all datetimes etc.).

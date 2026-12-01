@@ -242,6 +242,7 @@ fn vocab_cooc_sep_no_doc() {
             "pmi",
             "npmi"
         ],
+        svec!["cat", "dog", "2", "2", "0", "0", "0", "0"],
         svec![
             "cat",
             "cat",
@@ -252,7 +253,6 @@ fn vocab_cooc_sep_no_doc() {
             "-2",
             "-1"
         ],
-        svec!["cat", "dog", "2", "2", "0", "0", "0", "0"],
         svec!["cat", "rabbit", "1", "1", "0", "0", "0", "0"],
     ];
     assert_eq!(got, expected);
@@ -291,6 +291,7 @@ fn vocab_cooc_no_sep() {
             "pmi",
             "npmi"
         ],
+        svec!["cat", "dog", "2", "2", "0", "0", "0", "0"],
         svec![
             "cat",
             "cat",
@@ -301,7 +302,6 @@ fn vocab_cooc_no_sep() {
             "-2",
             "-1"
         ],
-        svec!["cat", "dog", "2", "2", "0", "0", "0", "0"],
         svec!["cat", "rabbit", "1", "1", "0", "0", "0", "0"],
     ];
     assert_eq!(got, expected);
@@ -341,6 +341,7 @@ fn vocab_cooc_no_sep_window() {
             "pmi",
             "npmi"
         ],
+        svec!["cat", "dog", "2", "2", "0", "0", "0", "0"],
         svec![
             "cat",
             "cat",
@@ -351,7 +352,6 @@ fn vocab_cooc_no_sep_window() {
             "-2",
             "-1"
         ],
-        svec!["cat", "dog", "2", "2", "0", "0", "0", "0"],
         svec!["cat", "rabbit", "1", "1", "0", "0", "0", "0"],
     ];
     assert_eq!(got, expected);

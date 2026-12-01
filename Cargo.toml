@@ -63,6 +63,7 @@ lto = false
 [dependencies]
 ahash = "0.8.12"
 aho-corasick = "1.1.5"
+ansi-width = "0.1.1"
 arrayvec = "0.7.8"
 base64 = "0.23.1"
 bgzip = { version = "0.3.1", features = ["rust_backend"]}
@@ -110,7 +111,7 @@ pariter = "0.6.0"
 parquet = { version = "60.0.0", default-features = false, features = ["flate2-zlib-rs", "brotli", "snap", "zstd", "lz4", "json", "simdutf8"]}
 pest = "2.9.1"
 pest_derive = "2.9.1"
-phylacter = "0.3.0"
+phylacter = { version = "0.5.0", features = ["serde"]}
 py_literal = "0.4.0"
 quick-xml = "0.42.0"
 rand = "0.10.2"
@@ -126,7 +127,7 @@ serde = { version = "1", features = ["rc"] }
 serde_derive = "1"
 serde_json = { version = "1.0", features = ["preserve_order"] }
 shlex = "2.0.1"
-simd-csv = { version = "0.17.0", features = ["str"]}
+simd-csv = { version = "0.19.0", features = ["str", "serde"]}
 simd-json = "0.18.1"
 sprintf = "0.4.1"
 tar = { version = "0.4.46", default-features = false }

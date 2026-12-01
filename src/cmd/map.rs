@@ -2,12 +2,11 @@ use std::fs;
 
 use bstr::ByteSlice;
 use pariter::IteratorExt;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
 use crate::moonblade::SelectionProgram;
-use crate::select::SelectedColumns;
 use crate::utils;
 
 static USAGE: &str = r#"
@@ -161,7 +160,7 @@ struct Args {
     flag_threads: Option<usize>,
     flag_evaluate_file: bool,
     flag_overwrite: bool,
-    flag_along_columns: Option<SelectedColumns>,
+    flag_along_columns: Option<Selector>,
 }
 
 impl Args {
@@ -197,8 +196,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     // --along-columns
     if let Some(columns) = args.flag_along_columns {
-        let sel = columns.selection(&headers, !rconf.no_headers)?;
-        let mask = sel.mask(headers.len());
+        let sel = rdr.select(&columns)?;
+        let mask = sel.mask();
 
         if !rconf.no_headers {
             let mut new_headers = ByteRecord::new();

@@ -59,6 +59,7 @@ flatten options:
     -N, --non-empty              For each row, only show non-empty values. This can be useful
                                  when the data is sparse.
     --hide-headers               Don't print header names before cell values.
+    -G, --grid-cols <n>          Number of rows to print side by side. Implies -c/--condense.
 
 Common options:
     -h, --help             Display this message

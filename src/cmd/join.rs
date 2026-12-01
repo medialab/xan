@@ -2,20 +2,20 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::io::{self, Write};
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use ahash::RandomState;
 use aho_corasick::AhoCorasick;
 use bstr::ByteSlice;
 use pariter::IteratorExt;
+use phylacter::{ByteKey, LinkedMultiHashMap};
 use regex::bytes::{RegexSet, RegexSetBuilder};
-use simd_csv::{ByteRecord, Writer};
+use simd_csv::{ByteRecord, Selection, Selector, Writer};
 
 use crate::CliResult;
 use crate::cmd::sort::{iter_cmp, iter_cmp_num};
-use crate::collections::{HashMap, HashSet, hash_map::Entry};
+use crate::collections::HashSet;
 use crate::config::{Config, Delimiter};
-use crate::select::{SelectedColumns, Selection};
 use crate::urls::LRUTrieMultiMap;
 use crate::utils;
 
@@ -27,7 +27,7 @@ enum DropKey {
     Both,
 }
 
-fn get_row_key(sel: &Selection, row: &ByteRecord, case_insensitive: bool) -> ByteRecord {
+fn get_row_key(sel: &Selection, row: &ByteRecord, case_insensitive: bool) -> ByteKey {
     sel.select(row)
         .map(|v| transform(v, case_insensitive))
         .collect()
@@ -86,7 +86,6 @@ fn get_padding(len: usize) -> ByteRecord {
 struct IndexNode {
     record: ByteRecord,
     written: bool,
-    next: Option<NonZeroUsize>,
 }
 
 impl IndexNode {
@@ -94,7 +93,6 @@ impl IndexNode {
         Self {
             record,
             written: false,
-            next: None,
         }
     }
 }
@@ -107,8 +105,7 @@ impl IndexNode {
 struct Index {
     case_insensitive: bool,
     nulls: bool,
-    map: HashMap<ByteRecord, (usize, usize)>,
-    nodes: Vec<IndexNode>,
+    map: LinkedMultiHashMap<ByteKey, IndexNode, RandomState>,
 }
 
 impl Index {
@@ -116,8 +113,7 @@ impl Index {
         Self {
             case_insensitive,
             nulls,
-            map: HashMap::new(),
-            nodes: Vec::new(),
+            map: LinkedMultiHashMap::with_hasher(RandomState::new()),
         }
     }
 
@@ -141,25 +137,11 @@ impl Index {
     fn add(&mut self, sel: &Selection, record: ByteRecord) {
         let key = get_row_key(sel, &record, self.case_insensitive);
 
-        if !self.nulls && key.iter().all(|c| c.is_empty()) {
+        if !self.nulls && sel.select(&record).all(|c| c.is_empty()) {
             return;
         }
 
-        let next_id = self.nodes.len() + 1;
-
-        match self.map.entry(key) {
-            Entry::Occupied(mut entry) => {
-                let (_, tail) = entry.get_mut();
-                let new_node = IndexNode::new(record);
-                self.nodes[*tail - 1].next = Some(NonZeroUsize::new(next_id).unwrap());
-                *tail = next_id;
-                self.nodes.push(new_node);
-            }
-            Entry::Vacant(entry) => {
-                entry.insert((next_id, next_id));
-                self.nodes.push(IndexNode::new(record));
-            }
-        };
+        self.map.insert(key, IndexNode::new(record));
     }
 
     fn for_each_node_mut<F, E>(
@@ -171,26 +153,21 @@ impl Index {
     where
         F: FnMut(&mut IndexNode) -> Result<(), E>,
     {
-        let mut is_match = false;
         let key = get_row_key(sel, record, self.case_insensitive);
 
-        if !self.nulls && key.iter().all(|c| c.is_empty()) {
-            return Ok(is_match);
+        if !self.nulls && sel.select(record).all(|c| c.is_empty()) {
+            return Ok(false);
         }
 
-        if let Some((i, _)) = self.map.get(&key) {
-            is_match = true;
-            let mut current_node = &mut self.nodes[i - 1];
-
-            callback(current_node)?;
-
-            while let Some(previous_index) = current_node.next {
-                current_node = &mut self.nodes[previous_index.get() - 1];
-                callback(current_node)?;
+        Ok(if let Some(iter) = self.map.get_iter_mut(&key) {
+            for node in iter {
+                callback(node)?;
             }
-        }
 
-        Ok(is_match)
+            true
+        } else {
+            false
+        })
     }
 
     fn for_each_record<F, E>(
@@ -202,11 +179,25 @@ impl Index {
     where
         F: FnMut(&ByteRecord) -> Result<(), E>,
     {
-        self.for_each_node_mut(sel, record, |node| callback(&node.record))
+        let key = get_row_key(sel, record, self.case_insensitive);
+
+        if !self.nulls && sel.select(record).all(|c| c.is_empty()) {
+            return Ok(false);
+        }
+
+        Ok(if let Some(iter) = self.map.get_iter(&key) {
+            for node in iter {
+                callback(&node.record)?;
+            }
+
+            true
+        } else {
+            false
+        })
     }
 
     fn records_not_written(&self) -> impl Iterator<Item = &ByteRecord> {
-        self.nodes.iter().filter_map(|node| {
+        self.map.values().filter_map(|node| {
             if !node.written {
                 Some(&node.record)
             } else {
@@ -467,10 +458,10 @@ Common options:
 
 #[derive(Deserialize)]
 struct Args {
-    arg_columns: Option<SelectedColumns>,
-    arg_columns1: SelectedColumns,
+    arg_columns: Option<Selector>,
+    arg_columns1: Selector,
     arg_input1: String,
-    arg_columns2: SelectedColumns,
+    arg_columns2: Selector,
     arg_input2: String,
     flag_inner: bool,
     flag_strict: bool,
@@ -513,16 +504,13 @@ impl Args {
     fn build_fuzzy_joiner(&self) -> CliResult<FuzzyJoiner> {
         let rconf = Config::new(&Some(self.arg_input2.clone()))
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers)
-            .select(self.arg_columns2.clone());
+            .no_headers(self.flag_no_headers);
 
         let mut reader = rconf.simd_reader()?;
         let headers = reader.byte_headers()?.clone();
-        let pattern_cell_index = rconf.single_selection(&headers)?;
+        let pattern_cell_index = reader.select_one(&self.arg_columns2)?;
         let selection: Selection = match self.flag_drop_key.unwrap_or(DropKey::None) {
-            DropKey::Right | DropKey::Both => {
-                Selection::without_indices(headers.len(), &[pattern_cell_index])
-            }
+            DropKey::Right | DropKey::Both => Selection::without(pattern_cell_index, headers.len()),
             _ => Selection::full(headers.len()),
         };
         let dropped_headers: ByteRecord = selection.select(&headers).collect();
@@ -572,13 +560,11 @@ impl Args {
     fn readers(&mut self) -> CliResult<(ReaderHandle, ReaderHandle)> {
         let left = Config::new(&Some(self.arg_input1.clone()))
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers)
-            .select(self.arg_columns1.clone());
+            .no_headers(self.flag_no_headers);
 
         let right = Config::new(&Some(self.arg_input2.clone()))
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers)
-            .select(self.arg_columns2.clone());
+            .no_headers(self.flag_no_headers);
 
         self.flag_no_headers = left.no_headers;
 
@@ -588,8 +574,8 @@ impl Args {
         let left_headers = left_reader.byte_headers()?.clone();
         let right_headers = right_reader.byte_headers()?.clone();
 
-        let left_sel = left.selection(&left_headers)?;
-        let right_sel = right.selection(&right_headers)?;
+        let left_sel = left_reader.select(&self.arg_columns1)?;
+        let right_sel = right_reader.select(&self.arg_columns2)?;
 
         if !self.flag_cross && left_sel.len() != right_sel.len() {
             Err("not the same number of columns selected on left & right!")?;
@@ -639,12 +625,12 @@ impl Args {
         };
 
         let left_inverse_sel = match drop_key {
-            DropKey::Left | DropKey::Both => left_sel.inverse(left_headers.len()),
+            DropKey::Left | DropKey::Both => left_sel.inverse(),
             _ => Selection::full(left_headers.len()),
         };
 
         let right_inverse_sel = match drop_key {
-            DropKey::Right | DropKey::Both => right_sel.inverse(right_headers.len()),
+            DropKey::Right | DropKey::Both => right_sel.inverse(),
             _ => Selection::full(right_headers.len()),
         };
 
@@ -880,14 +866,14 @@ impl Args {
             writer.write_byte_record(&left_headers)?;
         }
 
-        let mut index: HashSet<ByteRecord> = HashSet::new();
+        let mut index: HashSet<ByteKey> = HashSet::new();
 
         let mut right_record = simd_csv::ByteRecord::new();
 
         while right_reader.read_byte_record(&mut right_record)? {
             let key = get_row_key(&right_sel, &right_record, self.flag_ignore_case);
 
-            if !self.flag_nulls && key.iter().all(|c| c.is_empty()) {
+            if !self.flag_nulls && right_sel.select(&right_record).all(|c| c.is_empty()) {
                 continue;
             }
 
@@ -922,7 +908,7 @@ impl Args {
             self.inverted_selections(&left_headers, &left_sel, &right_headers, &right_sel);
 
         if self.flag_anti || self.flag_semi {
-            inverted_right_sel = Selection::empty();
+            inverted_right_sel = Selection::empty(right_headers.len());
         }
 
         let mut writer = self.wconf().simd_writer()?;
@@ -1097,15 +1083,14 @@ impl Args {
 
         let rconf = Config::new(&Some(self.arg_input1.clone()))
             .delimiter(self.flag_delimiter)
-            .no_headers(self.flag_no_headers)
-            .select(self.arg_columns1.clone());
+            .no_headers(self.flag_no_headers);
 
         let mut reader = rconf.simd_reader()?;
         let mut headers = reader.byte_headers()?.clone();
-        let sel = rconf.selection(reader.byte_headers()?)?;
+        let sel = reader.select(&self.arg_columns1)?;
 
         let inverted_sel: Selection = match self.flag_drop_key.unwrap_or(DropKey::None) {
-            DropKey::Left | DropKey::Both => sel.inverse(headers.len()),
+            DropKey::Left | DropKey::Both => sel.inverse(),
             _ => Selection::full(headers.len()),
         };
 

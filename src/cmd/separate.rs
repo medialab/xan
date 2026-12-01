@@ -4,11 +4,10 @@ use std::num::NonZeroUsize;
 
 use bstr::ByteSlice;
 use regex::bytes::Regex;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selection, Selector};
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
-use crate::select::{SelectedColumns, Selection};
 use crate::utils;
 
 enum GenericReader<R: Read> {
@@ -25,6 +24,13 @@ impl<R: Read> GenericReader<R> {
                 h.push_field(b"line");
                 Ok(h)
             }
+        }
+    }
+
+    fn select_one(&mut self, selector: &Selector) -> simd_csv::Result<usize> {
+        match self {
+            Self::Csv(inner, _) => inner.select_one(selector),
+            Self::Lines(_, _) => selector.select_one(&self.byte_headers()?, true),
         }
     }
 }
@@ -169,7 +175,7 @@ Common options:
 
 #[derive(Deserialize, Debug)]
 struct Args {
-    arg_column: SelectedColumns,
+    arg_column: Selector,
     arg_separator: String,
     arg_input: Option<String>,
     flag_regex: bool,
@@ -543,7 +549,6 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconf = Config::new(&args.arg_input)
         .no_headers(args.flag_no_headers)
-        .select(args.arg_column.clone())
         .delimiter(args.flag_delimiter);
 
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
@@ -558,8 +563,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     };
 
     let headers = rdr.byte_headers()?;
-
-    let separated_column_index = rconf.single_selection(&headers)?;
+    let separated_column_index = rdr.select_one(&args.arg_column)?;
 
     let prefix = args
         .flag_prefix
@@ -763,7 +767,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     let splitted_cells_to_keep_selection =
-        Selection::without_indices(max_splits, &splitted_cells_to_skip);
+        Selection::without(splitted_cells_to_skip.as_slice(), max_splits);
 
     let split_options = SplitOptions {
         too_many_mode,

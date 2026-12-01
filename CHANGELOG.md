@@ -21,6 +21,7 @@ The **laminated** update.
 * Better integration of value post-processing in `xan scrape -e` DSL.
 * `xan scrape -F/--foreach` becomes `-S/--foreach-selector`.
 * Moonblade `//` becomes infix `idiv` and `//` can now be used as well as `#` to write comments.
+* Renaming moonblade `isfile` function to `is_file`.
 
 *Features*
 
@@ -28,8 +29,7 @@ The **laminated** update.
 * `xan count` & `xan headers` parquet integration.
 * Adding `xan count --row-groups`.
 * Adding `xan matrix bivar`.
-* Adding the `ord`, `chr`, `chars` & `graphemes` moonblade functions.
-* Adding the `coalesce` moonblade function.
+* Adding the `is_empty`, `to_iso_timestamp`, `coalesce`, `ord`, `chr`, `chars` & `graphemes` moonblade functions.
 * Adding `xan from -f=ndjson -p/-t`.
 * Adding `xan from -f=parquet -s/--select & --row-group-index`.
 * Adding `xan from -D/--output-delimiter`.
@@ -38,7 +38,7 @@ The **laminated** update.
 * Adding an optional default value to the `try` moonblade function.
 * Adding `xan select -M/--add-missing`.
 * Adding `xan view --no-pager, --ignore-env, -k/--thousands-sep, --frame-intensity`.
-* Adding `xan flatten --hide-headers, -r/--highlight-regex, --highlight-tag`.
+* Adding `xan flatten --hide-headers, -r/--highlight-regex, --highlight-tag & -G/--grid-cols`.
 * The `fmt` function now accepts a list as substitutions, is more robust to errors and is able to accept more than 8 arguments.
 * Adding `xan search -H/--highlight & --highlight-tag`.
 * Adding `xan scrape -F/--foreach-selector, -s/--select & -k/--keep-doc`.
@@ -48,6 +48,9 @@ The **laminated** update.
 * Adding `xan join --strict`.
 * Adding `xan parallel map --inplace, --replace, --atomicity & --tmp-dir`.
 * Adding support for Zstandard seekable format.
+* Adding `xan c` alias for `xan count`.
+* Adding `xan view --diff`.
+* Adding the `-f/--evaluate-file` flag to `xan agg`, `xan groupby` & `xan parallel (agg|groupby)`.
 
 *Fixes*
 
@@ -69,6 +72,9 @@ The **laminated** update.
 * Fixing `xan bivar` to abide by correct coordinates and flip y axis to fit intuition.
 * Fixing moonblade negative string indexing.
 * Commands with `--glob` flag will filter out path given to `-o/--output`.
+* Fixing commands parsing partial dates vs. timestamps.
+* Fixing `xan split -c & --segments`.
+* Fixing `xan p top -T/--ties`.
 
 *Performance*
 
@@ -81,6 +87,12 @@ The **laminated** update.
 * Improving performance of `xan explode -e`.
 * Improving performance of `xan matrix`.
 * Improving performance of `xan from -f=(parquet|ndjson|npy)`.
+* Improving performance of `xan join`, `xan dedup`, `xan top`, `xan blank`, `xan window'` & `xan sample` by optimizing allocations.
+
+*Quality of Life*
+
+* `xan headers` will now also report common headers when file diverge.
+* Friendlier consistent group ordering across commands.
 
 ## 0.61.0
 

@@ -1,8 +1,8 @@
 use std::cmp::{Ordering, Reverse};
 
+use phylacter::TopKHeapMap;
 use simd_csv::ByteRecord;
 
-use crate::collections::TopKHeapMap;
 use crate::moonblade::types::DynamicNumber;
 
 #[derive(Debug, Clone)]
@@ -151,12 +151,12 @@ pub struct ArgTop {
 impl ArgTop {
     pub fn new(k: usize) -> Self {
         Self {
-            heap: TopKHeapMap::with_capacity(k),
+            heap: TopKHeapMap::new(k),
         }
     }
 
     pub fn capacity(&self) -> usize {
-        self.heap.capacity()
+        self.heap.k()
     }
 
     pub fn clear(&mut self) {
@@ -176,26 +176,30 @@ impl ArgTop {
 
     pub fn top_indices(&self) -> impl Iterator<Item = usize> {
         self.heap
-            .to_sorted_vec()
+            .clone()
+            .into_sorted_vec()
             .into_iter()
             .map(|((_, Reverse(i)), _)| i)
     }
 
     pub fn top_records(&self) -> impl Iterator<Item = (usize, ByteRecord, Option<usize>)> {
         self.heap
-            .to_sorted_vec()
+            .clone()
+            .into_sorted_vec()
             .into_iter()
             .map(|((_, Reverse(i)), r)| (i, r.0, r.1))
     }
 
     pub fn top_values(&self) -> impl Iterator<Item = DynamicNumber> {
-        self.heap.to_sorted_vec().into_iter().map(|((v, _), _)| v)
+        self.heap
+            .clone()
+            .into_sorted_vec()
+            .into_iter()
+            .map(|((v, _), _)| v)
     }
 
     pub fn merge(&mut self, other: Self) {
-        for (k, v) in other.heap.into_unordered_iter() {
-            self.heap.push_with(k, || v);
-        }
+        self.heap.merge(other.heap);
     }
 }
 

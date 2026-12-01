@@ -172,6 +172,9 @@ parallel top options:
     -T, --ties            Keep all rows tied for last. Will therefore
                           consume O(k + t) memory, t being the number of ties.
 
+parallel agg/groupby options:
+    -f, --evaluate-file  Read aggregation expression from a file instead.
+
 parallel map options:
     --inplace              Replace target files, without changing their names, instead
                            of adding new ones beside them.

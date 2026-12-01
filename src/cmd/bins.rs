@@ -2,11 +2,11 @@ use std::cmp::Ordering;
 
 use bstr::ByteSlice;
 use rayon::slice::ParallelSliceMut;
+use simd_csv::Selector;
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
 use crate::scales::LinearScale;
-use crate::select::SelectedColumns;
 use crate::utils;
 
 static USAGE: &str = "
@@ -77,7 +77,7 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    flag_select: SelectedColumns,
+    flag_select: Selector,
     flag_no_headers: bool,
     flag_delimiter: Option<Delimiter>,
     flag_output: Option<String>,
@@ -104,16 +104,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let args: Args = utils::get_args(USAGE, argv)?;
     let conf = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.flag_select.clone());
+        .no_headers(args.flag_no_headers);
 
     let mut rdr = conf.simd_reader()?;
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
-    let headers = rdr.byte_headers()?.clone();
-    let sel = conf.selection(&headers)?;
+    let sel = rdr.select(&args.flag_select)?;
 
-    let mut all_series: Vec<Series> = sel.iter().map(|i| Series::new(*i)).collect();
+    let mut all_series: Vec<Series> = sel.iter().map(Series::new).collect();
 
     let mut record = simd_csv::ByteRecord::new();
 
@@ -122,6 +120,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             series.add(cell, &args.flag_min, &args.flag_max);
         }
     }
+
+    let headers = rdr.byte_headers()?;
 
     wtr.write_record(["field", "value", "lower_bound", "upper_bound", "count"])?;
 

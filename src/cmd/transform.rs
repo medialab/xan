@@ -1,11 +1,11 @@
 use std::fs;
 
 use pariter::IteratorExt;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
 use crate::moonblade::Program;
-use crate::select::SelectedColumns;
 use crate::utils;
 
 static USAGE: &str = r#"
@@ -68,7 +68,7 @@ Common options:
 
 #[derive(Deserialize)]
 struct Args {
-    arg_column: SelectedColumns,
+    arg_column: Selector,
     arg_expression: String,
     arg_input: Option<String>,
     flag_rename: Option<String>,
@@ -96,8 +96,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconf = Config::new(&args.arg_input)
         .no_headers(args.flag_no_headers)
-        .delimiter(args.flag_delimiter)
-        .select(args.arg_column);
+        .delimiter(args.flag_delimiter);
 
     let threads = utils::parallelization(args.flag_parallel, args.flag_threads);
 
@@ -106,10 +105,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut rdr = rconf.simd_reader()?;
     let headers = rdr.byte_headers()?.clone();
 
-    let mut sel = rconf.selection(&headers)?;
+    let mut sel = rdr.select(&args.arg_column)?;
     sel.dedup();
 
-    let mask = sel.mask(headers.len());
+    let mask = sel.mask();
 
     let program = Program::parse(&args.arg_expression, &headers, rconf.no_headers)?;
 
@@ -125,7 +124,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 ))?;
             }
 
-            sel.indexed_mask(headers.len())
+            sel.indexed_mask()
                 .iter()
                 .zip(headers.iter())
                 .map(|(o, h)| if let Some(i) = o { &renamed[*i] } else { h })
@@ -140,10 +139,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     if let Some(t) = threads {
         for result in rdr.into_byte_records().enumerate().parallel_map_custom(
             |o| o.threads(t),
-            move |(index, record)| -> CliResult<simd_csv::ByteRecord> {
+            move |(index, record)| -> CliResult<ByteRecord> {
                 let record = record?;
 
-                let mut output_record = simd_csv::ByteRecord::new();
+                let mut output_record = ByteRecord::new();
 
                 for (col_index, do_transform) in mask.iter().copied().enumerate() {
                     if do_transform {
@@ -162,8 +161,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             wtr.write_byte_record(&result?)?;
         }
     } else {
-        let mut record = simd_csv::ByteRecord::new();
-        let mut output_record = simd_csv::ByteRecord::new();
+        let mut record = ByteRecord::new();
+        let mut output_record = ByteRecord::new();
         let mut index: usize = 0;
 
         while rdr.read_byte_record(&mut record)? {

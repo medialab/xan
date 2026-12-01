@@ -1,10 +1,11 @@
 use std::io::{self, Write};
 
+use simd_csv::{ByteRecord, Selector};
+
 use crate::CliResult;
 use crate::collections::{HashMap, hash_map::Entry};
 use crate::config::{Config, Delimiter};
 use crate::moonblade::Program;
-use crate::select::SelectedColumns;
 use crate::utils;
 
 static USAGE: &str = "
@@ -29,7 +30,7 @@ Common options:
 
 #[derive(Deserialize)]
 struct Args {
-    arg_column: SelectedColumns,
+    arg_column: Selector,
     arg_input: Option<String>,
     flag_key: Option<String>,
     flag_no_headers: bool,
@@ -42,13 +43,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let rconf = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.arg_column);
+        .no_headers(args.flag_no_headers);
 
     let mut rdr = rconf.simd_reader()?;
-    let headers = rdr.byte_headers()?;
 
-    let sel_index = rconf.single_selection(headers)?;
+    let sel_index = rdr.select_one(&args.arg_column)?;
+    let headers = rdr.byte_headers()?;
 
     let key_expr = match &args.flag_key {
         Some(expr) => format!("col({sel_index}) | {expr}"),
@@ -58,7 +58,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let program = Program::parse(&key_expr, headers, rconf.no_headers)?;
     let mut clustering: Box<dyn ClusteringAlgorithm> = Box::<KeyCollision>::default();
 
-    let mut record = simd_csv::ByteRecord::new();
+    let mut record = ByteRecord::new();
     let mut index: usize = 0;
 
     while rdr.read_byte_record(&mut record)? {

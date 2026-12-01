@@ -1,13 +1,12 @@
 use std::io;
 use std::num::NonZeroUsize;
 
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selector};
 
 use crate::CliResult;
 use crate::cmd::parallel::Args as ParallelArgs;
 use crate::collections::new_index_set;
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils;
 
 static USAGE: &str = "
@@ -108,7 +107,7 @@ struct Args {
     cmd_cols: bool,
     arg_inputs: Vec<String>,
     flag_paths: Option<String>,
-    flag_path_column: Option<SelectedColumns>,
+    flag_path_column: Option<Selector>,
     flag_glob: Option<String>,
     flag_pad: bool,
     flag_output: Option<String>,

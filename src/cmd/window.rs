@@ -1,11 +1,11 @@
 use bstr::ByteSlice;
-use simd_csv::ByteRecord;
+use phylacter::ByteKey;
+use simd_csv::{ByteRecord, Selection, Selector};
 
 use crate::CliResult;
-use crate::collections::ClusteredInsertHashmap;
+use crate::collections::{MRUIndexMap, new_mru_index_map};
 use crate::config::{Config, Delimiter};
 use crate::moonblade::{WindowAggregationArray, WindowAggregationProgram};
-use crate::select::{SelectedColumns, Selection};
 use crate::utils;
 
 #[inline]
@@ -37,10 +37,19 @@ fn build_along_columns_record(
     }
 }
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 struct Groups {
-    map: ClusteredInsertHashmap<ByteRecord, Vec<usize>>,
+    map: MRUIndexMap<ByteKey, Vec<usize>>,
     dense: Vec<ByteRecord>,
+}
+
+impl Default for Groups {
+    fn default() -> Self {
+        Self {
+            map: new_mru_index_map(),
+            dense: Vec::new(),
+        }
+    }
 }
 
 impl Groups {
@@ -183,10 +192,10 @@ Common options:
 struct Args {
     arg_expression: String,
     arg_input: Option<String>,
-    flag_groupby: Option<SelectedColumns>,
+    flag_groupby: Option<Selector>,
     flag_sorted: bool,
     flag_overwrite: bool,
-    flag_along_columns: Option<SelectedColumns>,
+    flag_along_columns: Option<Selector>,
     flag_no_headers: bool,
     flag_output: Option<String>,
     flag_delimiter: Option<Delimiter>,
@@ -217,18 +226,20 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let groupby_sel_opt = args
         .flag_groupby
-        .map(|s| s.selection(&headers, !conf.no_headers))
+        .as_ref()
+        .map(|s| reader.select(s))
         .transpose()?;
 
     let columns_sel_opt = args
         .flag_along_columns
-        .map(|s| s.selection(&headers, !conf.no_headers))
+        .as_ref()
+        .map(|s| reader.select(s))
         .transpose()?;
 
     let mut array_opt = columns_sel_opt.map(|s| {
         (
-            s.mask(headers.len()),
-            WindowAggregationArray::from_program(&program, &s),
+            s.mask(),
+            WindowAggregationArray::from_program(&program, s.as_slice()),
         )
     });
 
@@ -330,7 +341,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         return Ok(writer.flush()?);
     }
 
-    let mut group_opt: Option<ByteRecord> = None;
+    let mut group_opt: Option<ByteKey> = None;
     let mut row_index: usize = 0;
 
     while reader.read_byte_record(&mut record)? {

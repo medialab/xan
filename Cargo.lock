@@ -62,6 +62,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ansi-width"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90759a65f5178dbbd1b0eecc97b187996401bced0eb4a943d9ac6d7a6304d111"
+dependencies = [
+ "unicode-width 0.2.2",
+]
+
+[[package]]
 name = "anyhow"
 version = "1.0.102"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1847,9 +1856,13 @@ dependencies = [
 
 [[package]]
 name = "phylacter"
-version = "0.3.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f0d0a09f56eb99630b4e2cfc0f59d9a62c9c586a9b99bdc4ee493d7129e5ba9"
+checksum = "35202e4499cd405d15485074e03613846cf453536af402cdeeba6eb524c27fb4"
+dependencies = [
+ "indexmap",
+ "serde_core",
+]
 
 [[package]]
 name = "pkg-config"
@@ -2324,11 +2337,12 @@ checksum = "d66dc143e6b11c1eddc06d5c423cfc97062865baf299914ab64caa38182078fe"
 
 [[package]]
 name = "simd-csv"
-version = "0.17.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b93411d676d860426a7d53ae4691ea55612a6a9daf38d3a03a8b5a602762e126"
+checksum = "1baec7903b952a258ac20c442b14b56eee3501e1f827c6611ac269d729f926c0"
 dependencies = [
  "memchr",
+ "serde_core",
  "simdutf8",
 ]
 
@@ -3249,6 +3263,7 @@ version = "0.62.0-rc.2"
 dependencies = [
  "ahash",
  "aho-corasick",
+ "ansi-width",
  "arrayvec",
  "base64",
  "bgzip",

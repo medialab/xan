@@ -11,7 +11,9 @@ use super::aggregators::{
     Frequencies, GeometricMeanWelford, HarmonicMeanWelford, Last, LexicographicExtent, MedianType,
     Numbers, NumericExtent, RMSWelford, Sum, TemporalExtent, Type, Types, Values, Welford,
 };
-use crate::collections::{ClusteredInsertHashmap, IndexMap, new_index_map};
+use crate::collections::{
+    IndexMap, MRUIndexMap, mru_map::Entry as MRUEntry, new_index_map, new_mru_index_map,
+};
 use crate::moonblade::error::{ConcretizationError, EvaluationError, SpecifiedEvaluationError};
 use crate::moonblade::interpreter::{ConcreteExpr, EvaluationContext, concretize_expression};
 use crate::moonblade::parser::{Aggregations, parse_aggregations};
@@ -1459,7 +1461,7 @@ impl AggregationProgram {
 #[derive(Debug, Clone)]
 pub struct GroupAggregationProgram<K> {
     planner: ConcreteAggregationPlanner,
-    groups: ClusteredInsertHashmap<K, Vec<CompositeAggregator>>,
+    groups: MRUIndexMap<K, Vec<CompositeAggregator>>,
     headers_index: HeadersIndex,
 }
 
@@ -1475,24 +1477,25 @@ impl<K: Eq + Hash> GroupAggregationProgram<K> {
 
         Ok(Self {
             planner,
-            groups: ClusteredInsertHashmap::new(),
+            groups: new_mru_index_map(),
             headers_index,
         })
     }
 
     pub fn merge(&mut self, other: Self) {
         for (key, other_aggregators) in other.groups.into_iter() {
-            self.groups.insert_or_update_with(
-                key,
-                other_aggregators,
-                |self_aggregators, other_aggregators| {
+            match self.groups.entry(key) {
+                MRUEntry::Occupied(mut entry) => {
                     for (self_aggregator, other_aggregator) in
-                        self_aggregators.iter_mut().zip(other_aggregators)
+                        entry.get_mut().iter_mut().zip(other_aggregators)
                     {
                         self_aggregator.merge(other_aggregator);
                     }
-                },
-            );
+                }
+                MRUEntry::Vacant(entry) => {
+                    entry.insert(other_aggregators);
+                }
+            };
         }
     }
 
@@ -1589,12 +1592,10 @@ impl PivotedColumnNamesIndex {
     }
 }
 
-type GroupKey = Vec<Vec<u8>>;
-
 #[derive(Debug, Clone)]
 pub struct PivotAggregationProgram {
     planner: ConcreteAggregationPlanner,
-    groups: IndexMap<GroupKey, BTreeMap<Vec<u8>, CompositeAggregator>>,
+    groups: IndexMap<ByteRecord, BTreeMap<Vec<u8>, CompositeAggregator>>,
     headers_index: HeadersIndex,
     pivoted_column_names_index: PivotedColumnNamesIndex,
 }
@@ -1640,7 +1641,7 @@ impl PivotAggregationProgram {
 
     pub fn run_with_record(
         &mut self,
-        group: GroupKey,
+        group: ByteRecord,
         pivot: Vec<u8>,
         index: usize,
         record: &ByteRecord,
@@ -1680,8 +1681,9 @@ impl PivotAggregationProgram {
         for (group, mut pivot_map) in self.groups.into_iter() {
             record.clear();
 
-            for cell in group {
-                record.push_field(&cell);
+            // TODO: we could actually use the group allocation here
+            for cell in &group {
+                record.push_field(cell);
             }
 
             for name in names.iter() {
@@ -1710,7 +1712,7 @@ impl PivotAggregationProgram {
 pub struct GroupAlongColumnsAggregationProgram {
     planner: ConcreteAggregationPlanner,
     cols: usize,
-    groups: ClusteredInsertHashmap<GroupKey, Vec<CompositeAggregator>>,
+    groups: MRUIndexMap<ByteRecord, Vec<CompositeAggregator>>,
     headers_index: HeadersIndex,
 }
 
@@ -1736,14 +1738,14 @@ impl GroupAlongColumnsAggregationProgram {
         Ok(Self {
             planner,
             cols,
-            groups: ClusteredInsertHashmap::new(),
+            groups: new_mru_index_map(),
             headers_index,
         })
     }
 
     pub fn run_with_col_indices(
         &mut self,
-        group: GroupKey,
+        group: ByteRecord,
         row_index: usize,
         col_indices: impl Iterator<Item = usize>,
         record: &ByteRecord,
@@ -1773,7 +1775,7 @@ impl GroupAlongColumnsAggregationProgram {
     pub fn into_byte_records(
         self,
         parallel: bool,
-    ) -> impl Iterator<Item = Result<(GroupKey, ByteRecord), SpecifiedEvaluationError>> {
+    ) -> impl Iterator<Item = Result<(ByteRecord, ByteRecord), SpecifiedEvaluationError>> {
         let planner = self.planner;
         let headers_index = self.headers_index;
 

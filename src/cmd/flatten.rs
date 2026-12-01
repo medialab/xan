@@ -1,14 +1,15 @@
-use std::io::{self, Write};
+use std::fmt::Write;
+use std::io::{self, Write as _};
 use std::num::NonZeroUsize;
 
+use ansi_width::ansi_width;
 use colored::Colorize;
 use regex::{Captures, RegexBuilder, escape};
-use simd_csv::{ByteRecord, StringRecord};
+use simd_csv::{ByteRecord, Selector, StringRecord};
 use unicode_width::UnicodeWidthStr;
 
 use crate::CliResult;
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils::{self, ColorMode};
 
 static USAGE: &str = "
@@ -69,6 +70,7 @@ flatten options:
     -N, --non-empty              For each row, only show non-empty values. This can be useful
                                  when the data is sparse.
     --hide-headers               Don't print header names before cell values.
+    -G, --grid-cols <n>          Number of rows to print side by side. Implies -c/--condense.
 
 Common options:
     -h, --help             Display this message
@@ -84,7 +86,7 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_input: Option<String>,
-    flag_select: SelectedColumns,
+    flag_select: Selector,
     flag_limit: Option<NonZeroUsize>,
     flag_condense: bool,
     flag_wrap: bool,
@@ -94,7 +96,7 @@ struct Args {
     flag_rainbow: bool,
     flag_csv: bool,
     flag_color: ColorMode,
-    flag_split: Option<SelectedColumns>,
+    flag_split: Option<Selector>,
     flag_sep: String,
     flag_highlight_regex: Option<String>,
     flag_highlight: bool,
@@ -103,6 +105,7 @@ struct Args {
     flag_no_headers: bool,
     flag_non_empty: bool,
     flag_hide_headers: bool,
+    flag_grid_cols: Option<NonZeroUsize>,
     flag_delimiter: Option<Delimiter>,
     flag_output: Option<String>,
 }
@@ -127,25 +130,26 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         Err("-R/--rainbow does not work with -H/--highlight!")?;
     }
 
+    if args.flag_grid_cols.is_some() {
+        args.flag_condense = true;
+    }
+
     let modalities = args.flag_wrap as u8 + args.flag_condense as u8 + args.flag_flatter as u8;
 
     if modalities > 1 {
         Err("must choose only one of -w/--wrap, -c/--condense or -F/--flatter!")?;
     }
 
-    let output = io::stdout();
-
     let rconfig = Config::new(&args.arg_input)
         .delimiter(args.flag_delimiter)
-        .no_headers(args.flag_no_headers)
-        .select(args.flag_select.clone());
+        .no_headers(args.flag_no_headers);
 
     let mut record_index: usize = 0;
 
     if args.flag_csv {
         let mut rdr = rconfig.simd_reader()?;
         let byte_headers = rdr.byte_headers()?.clone();
-        let sel = rconfig.selection(&byte_headers)?;
+        let sel = rdr.select(&args.flag_select)?;
 
         let mut wtr = Config::new(&args.flag_output).simd_writer()?;
 
@@ -181,13 +185,13 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     let mut rdr = rconfig.simd_reader()?;
+    let sel = rdr.select(&args.flag_select)?;
     let byte_headers = rdr.byte_headers()?;
-    let sel = rconfig.selection(byte_headers)?;
 
     let split_sel_opt = args
         .flag_split
         .map(|cols| {
-            cols.selection(
+            cols.select(
                 &sel.select(byte_headers).collect::<ByteRecord>(),
                 !rconfig.no_headers,
             )
@@ -210,7 +214,15 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         })
         .transpose()?;
 
-    let cols = utils::acquire_term_cols_ratio(&args.flag_cols)?;
+    let mut cols = utils::acquire_term_cols_ratio(&args.flag_cols)?;
+
+    if let Some(grid_cols) = args.flag_grid_cols {
+        cols = (cols / grid_cols.get()).saturating_sub(grid_cols.get() - 1);
+
+        if cols < 20 {
+            Err("-G/--grid-cols did not leave enough space per row!")?;
+        }
+    }
 
     let potential_headers = rdr.byte_headers()?.clone().into_string_record()?;
     let potential_headers = sel.select(&potential_headers).collect::<StringRecord>();
@@ -310,20 +322,71 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         })
         .collect::<Vec<_>>();
 
+    let padding = " ".repeat(cols);
+
+    let mut output = io::stdout();
+    let mut flattened_record = String::new();
+    let mut flattened_row_opt: Option<Vec<String>> = args.flag_grid_cols.is_some().then(Vec::new);
+
+    fn flush_flattened_row(
+        flattened_row: &[String],
+        cols: usize,
+        padding: &str,
+        output: &mut io::Stdout,
+    ) -> io::Result<()> {
+        let mut all_lines = flattened_row
+            .iter()
+            .map(|record| record.lines())
+            .collect::<Vec<_>>();
+
+        loop {
+            let mut seen_anything = false;
+
+            for (i, lines) in all_lines.iter_mut().enumerate() {
+                if i > 0 {
+                    write!(output, " ")?;
+                }
+
+                if let Some(line) = lines.next() {
+                    seen_anything = true;
+                    write!(
+                        output,
+                        "{}",
+                        utils::unicode_aware_pad(false, line, cols, " ", Some(ansi_width(line)))
+                    )?;
+                } else {
+                    write!(output, "{padding}")?;
+                }
+            }
+
+            writeln!(output)?;
+
+            if !seen_anything {
+                break;
+            }
+        }
+
+        Ok(())
+    }
+
     while rdr.read_record(&mut record)? {
         if record_index > 0 {
             if let Some(separator) = &args.flag_row_sep {
                 if !separator.is_empty() {
-                    writeln!(&output, "{}", &separator)?;
+                    writeln!(&mut flattened_record, "{}", &separator)?;
                 }
-            } else {
-                writeln!(&output)?;
+            } else if args.flag_grid_cols.is_none() {
+                writeln!(&mut flattened_record)?;
             }
         }
 
         if args.flag_row_sep.is_none() {
-            writeln!(&output, "{}", format!("Row n°{record_index}").bold())?;
-            writeln!(&output, "{}", "─".repeat(cols).dimmed())?;
+            writeln!(
+                &mut flattened_record,
+                "{}",
+                format!("Row n°{record_index}").bold()
+            )?;
+            writeln!(&mut flattened_record, "{}", "─".repeat(cols).dimmed())?;
         }
 
         for (i, (header, cell)) in display_headers.iter().zip(sel.select(&record)).enumerate() {
@@ -332,12 +395,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             }
 
             // Split cell
-            if matches!(&split_sel_opt, Some(split_sel) if !cell.is_empty() && split_sel.contains(i))
+            if matches!(&split_sel_opt, Some(split_sel) if !cell.is_empty() && split_sel.contains(&i))
             {
                 let mut first: bool = true;
 
                 if !args.flag_hide_headers {
-                    write!(&output, "{header}")?;
+                    write!(&mut flattened_record, "{header}")?;
                 }
 
                 for sub_cell in cell.split(&args.flag_sep) {
@@ -345,10 +408,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
                     if first {
                         first = false;
-                        writeln!(&output, "- {sub_cell}")?;
+                        writeln!(&mut flattened_record, "- {sub_cell}")?;
                     } else {
                         writeln!(
-                            &output,
+                            &mut flattened_record,
                             "{}- {}",
                             " ".repeat(max_header_width + 1),
                             sub_cell
@@ -356,7 +419,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     }
                 }
 
-                writeln!(&output)?;
+                writeln!(&mut flattened_record)?;
 
                 continue;
             }
@@ -366,24 +429,42 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
             if args.flag_flatter {
                 if !args.flag_hide_headers {
-                    writeln!(&output, "{header}")?;
+                    writeln!(&mut flattened_record, "{header}")?;
                 }
-                writeln!(&output, "{cell}\n")?;
+                writeln!(&mut flattened_record, "{cell}\n")?;
             } else {
                 if !args.flag_hide_headers {
-                    write!(&output, "{header}")?;
+                    write!(&mut flattened_record, "{header}")?;
                 }
-                writeln!(&output, "{cell}")?;
+                writeln!(&mut flattened_record, "{cell}")?;
             }
         }
 
         record_index += 1;
+
+        if let Some(flattened_row) = &mut flattened_row_opt {
+            if flattened_row.len() == args.flag_grid_cols.unwrap().get() {
+                flush_flattened_row(flattened_row, cols, &padding, &mut output)?;
+
+                flattened_row.clear();
+            }
+
+            flattened_row.push(flattened_record.clone());
+        } else {
+            write!(&mut output, "{flattened_record}")?;
+        }
+
+        flattened_record.clear();
 
         if let Some(limit) = args.flag_limit {
             if record_index >= limit.get() {
                 break;
             }
         }
+    }
+
+    if let Some(flattened_row) = &flattened_row_opt {
+        flush_flattened_row(flattened_row, cols, &padding, &mut output)?;
     }
 
     Ok(())

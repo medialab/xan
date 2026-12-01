@@ -3,11 +3,10 @@ use std::cmp::Ordering;
 use binary_heap_plus::BinaryHeap;
 use colored::Colorize;
 use compare::Compare;
-use simd_csv::ByteRecord;
+use simd_csv::{ByteRecord, Selection, Selector};
 
 use crate::cmd::sort::{iter_cmp, iter_cmp_num};
 use crate::config::{Config, Delimiter};
-use crate::select::{SelectedColumns, Selection};
 use crate::utils;
 use crate::{CliError, CliResult};
 
@@ -220,7 +219,7 @@ Common options:
 #[derive(Deserialize)]
 struct Args {
     arg_inputs: Vec<String>,
-    flag_select: SelectedColumns,
+    flag_select: Selector,
     flag_output: Option<String>,
     flag_no_headers: bool,
     flag_delimiter: Option<Delimiter>,
@@ -229,7 +228,7 @@ struct Args {
     flag_uniq: bool,
     flag_source_column: Option<String>,
     flag_paths: Option<String>,
-    flag_path_column: Option<SelectedColumns>,
+    flag_path_column: Option<Selector>,
     flag_glob: Option<String>,
 }
 
@@ -280,10 +279,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         }
     }
 
-    let sel = confs
-        .iter()
-        .zip(headers.iter())
-        .map(|(c, h)| c.selection(*h))
+    let sel = readers
+        .iter_mut()
+        .map(|rdr| rdr.select(&args.flag_select))
         .next()
         .unwrap()?;
 
@@ -352,8 +350,7 @@ impl Args {
 
                     Ok(Config::new(&Some(path))
                         .delimiter(self.flag_delimiter)
-                        .no_headers(self.flag_no_headers)
-                        .select(self.flag_select.clone()))
+                        .no_headers(self.flag_no_headers))
                 })
                 .collect::<Result<Vec<_>, _>>();
         }
@@ -365,18 +362,12 @@ impl Args {
                         Config::new(&Some(p))
                             .delimiter(self.flag_delimiter)
                             .no_headers(self.flag_no_headers)
-                            .select(self.flag_select.clone())
                     })
                 })
                 .collect::<Result<Vec<_>, _>>();
         }
 
-        utils::many_configs(
-            &self.arg_inputs,
-            self.flag_delimiter,
-            self.flag_no_headers,
-            Some(&self.flag_select),
-        )
-        .map_err(From::from)
+        utils::many_configs(&self.arg_inputs, self.flag_delimiter, self.flag_no_headers)
+            .map_err(From::from)
     }
 }

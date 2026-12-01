@@ -149,7 +149,8 @@ pub fn get_function(name: &str) -> Option<(Function, FunctionArguments)> {
         ),
         "index_by" => (maps::index_by, FunctionArguments::binary()),
         "int" => (ops::parse_int, FunctionArguments::unary()),
-        "isfile" => (io::isfile, FunctionArguments::unary()),
+        "is_empty" => (sequences::is_empty, FunctionArguments::unary()),
+        "is_file" => (io::is_file, FunctionArguments::unary()),
         "join" => (strings::join, FunctionArguments::binary()),
         "keys" => (maps::keys, FunctionArguments::unary()),
         "latest" => (
@@ -302,6 +303,7 @@ pub fn get_function(name: &str) -> Option<(Function, FunctionArguments)> {
         ),
         "time" => (temporal::time, FunctionArguments::with_range(1..=2)),
         "to_fixed" => (fmt::to_fixed, FunctionArguments::binary()),
+        "to_iso_timestamp" => (temporal::to_iso_timestamp, FunctionArguments::unary()),
         "to_timestamp" => (temporal::to_timestamp, FunctionArguments::unary()),
         "to_timestamp_ms" => (temporal::to_timestamp_ms, FunctionArguments::unary()),
         "to_timezone" | "to_tz" => (temporal::to_timezone, FunctionArguments::binary()),

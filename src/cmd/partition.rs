@@ -3,11 +3,11 @@ use std::io;
 use std::path::Path;
 
 use regex::Regex;
+use simd_csv::{ByteRecord, Selector, Writer};
 
 use crate::CliResult;
 use crate::collections::{HashMap, HashSet, hash_map::Entry};
 use crate::config::{Config, Delimiter};
-use crate::select::SelectedColumns;
 use crate::utils::{self, FilenameTemplate};
 
 static USAGE: &str = "
@@ -61,7 +61,7 @@ Common options:
 
 #[derive(Clone, Deserialize)]
 struct Args {
-    arg_column: SelectedColumns,
+    arg_column: Selector,
     arg_input: Option<String>,
     flag_out_dir: Option<String>,
     flag_filename: FilenameTemplate,
@@ -93,17 +93,6 @@ impl Args {
         Config::new(&self.arg_input)
             .delimiter(self.flag_delimiter)
             .no_headers(self.flag_no_headers)
-            .select(self.arg_column.clone())
-    }
-
-    /// Get the column to use as a key.
-    fn key_column(&self, rconfig: &Config, headers: &simd_csv::ByteRecord) -> CliResult<usize> {
-        let select_cols = rconfig.selection(headers)?;
-        if select_cols.len() == 1 {
-            Ok(select_cols[0])
-        } else {
-            Err("can only partition on one column")?
-        }
     }
 
     /// A basic sequential partition.
@@ -111,7 +100,8 @@ impl Args {
         let rconfig = self.rconfig();
         let mut rdr = rconfig.simd_reader()?;
         let mut headers = rdr.byte_headers()?.clone();
-        let key_col = self.key_column(&rconfig, &headers)?;
+        let key_col = rdr.select_one(&self.arg_column)?;
+
         let mut generator =
             WriterGenerator::new(self.flag_filename.clone(), self.flag_case_sensitive);
         let out_dir = match &self.flag_out_dir {
@@ -127,7 +117,7 @@ impl Args {
                 .collect();
         }
 
-        let mut row = simd_csv::ByteRecord::new();
+        let mut row = ByteRecord::new();
 
         if self.flag_sorted {
             let mut current: Option<(Vec<u8>, BoxedWriter)> = None;
@@ -207,7 +197,7 @@ impl Args {
     }
 }
 
-type BoxedWriter = simd_csv::Writer<Box<dyn io::Write + 'static>>;
+type BoxedWriter = Writer<Box<dyn io::Write + 'static>>;
 
 /// Generates unique filenames based on CSV values.
 struct WriterGenerator {
