@@ -7,7 +7,7 @@ use std::str::{Utf8Error, from_utf8};
 use std::sync::Arc;
 
 use aho_corasick::AhoCorasick;
-use bstr::{ByteSlice, ByteVec};
+use bstr::ByteSlice;
 use levenshtein_automata::{Distance as LevenshteinDistance, LevenshteinAutomatonBuilder};
 use pariter::IteratorExt;
 use regex::bytes::{Captures, Regex, RegexBuilder};
@@ -1618,23 +1618,23 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                             record_to_write_opt.replace(record);
                         }
                     } else {
-                        let mut matches_field: Vec<u8> = vec![];
+                        record.write_field(|mut bytes| {
+                            for (i, m) in matches.iter().copied().enumerate() {
+                                if i > 0 {
+                                    bytes.extend_from_slice(args.flag_sep.as_bytes());
+                                }
 
-                        for (i, m) in matches.iter().copied().enumerate() {
-                            if let Some(names) = &associated {
-                                matches_field.push_str(&names[m]);
-                            } else if let Some(p) = &patterns {
-                                matches_field.push_str(&p[m]);
-                            } else {
-                                matches_field.push_str(args.arg_pattern.as_ref().unwrap());
+                                if let Some(names) = &associated {
+                                    bytes.extend_from_slice(&names[m]);
+                                } else if let Some(p) = &patterns {
+                                    bytes.extend_from_slice(p[m].as_bytes());
+                                } else {
+                                    bytes.extend_from_slice(
+                                        args.arg_pattern.as_ref().unwrap().as_bytes(),
+                                    );
+                                }
                             }
-
-                            if i < matches.len() - 1 {
-                                matches_field.push_str(&args.flag_sep);
-                            }
-                        }
-
-                        record.push_field(&matches_field);
+                        });
                         record_to_write_opt.replace(record);
                     }
                 }
@@ -1795,23 +1795,22 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     wtr.write_byte_record(&record)?;
                 }
             } else {
-                let mut matches_field: Vec<u8> = vec![];
+                record.write_field(|mut bytes| {
+                    for (i, m) in matches.iter().copied().enumerate() {
+                        if i > 0 {
+                            bytes.extend_from_slice(args.flag_sep.as_bytes());
+                        }
 
-                for (i, m) in matches.iter().copied().enumerate() {
-                    if let Some(names) = &associated {
-                        matches_field.push_str(&names[m]);
-                    } else if let Some(p) = &patterns {
-                        matches_field.push_str(&p[m]);
-                    } else {
-                        matches_field.push_str(args.arg_pattern.as_ref().unwrap());
+                        if let Some(names) = &associated {
+                            bytes.extend_from_slice(&names[m]);
+                        } else if let Some(p) = &patterns {
+                            bytes.extend_from_slice(p[m].as_bytes());
+                        } else {
+                            bytes.extend_from_slice(args.arg_pattern.as_ref().unwrap().as_bytes());
+                        }
                     }
+                });
 
-                    if i < matches.len() - 1 {
-                        matches_field.push_str(&args.flag_sep);
-                    }
-                }
-
-                record.push_field(&matches_field);
                 wtr.write_byte_record(&record)?;
             }
         }
