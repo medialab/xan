@@ -18,6 +18,7 @@ use crate::CliError;
 use crate::CliResult;
 use crate::collections::{ContextBuffer, HashMap, IndexMap, new_index_map};
 use crate::config::{Config, Delimiter};
+use crate::serde::IteratorSerializer;
 use crate::urls::{LRUStems, LRUTrieMap, TaggedUrl};
 use crate::utils;
 
@@ -976,13 +977,13 @@ multiple patterns options:
                                  the -k/--keep-unmatched flag is used. You might want to use it with --overlapping
                                  sometimes when your patterns are themselves overlapping or you might
                                  be surprised by the tallies.
-    -U, --unique-matches <name>  When used with --patterns, will add a column containing a list of
-                                 unique matched patterns for each row, separated by the --sep character.
+    -U, --unique-matches <name>  When used with --patterns, will add a column containing the list of
+                                 distinct matched patterns for each row. By default the list will be
+                                 serialized as JSON, or joined by a separator you can provide to the --sep flag.
                                  Will not include rows that have no matches in the output unless
                                  the -k/--keep-unmatched flag is used. Patterns can also be given a name through
                                  the --name-column flag.
     --sep <char>                 Character to use to join pattern matches when using -U/--unique-matches.
-                                 [default: |]
     --patterns <path>            Path to a text file (use \"-\" for stdin), containing multiple
                                  patterns, one per line, to search at once.
     --pattern-column <name>      When given a column name, --patterns file will be considered a CSV
@@ -1033,7 +1034,7 @@ struct Args {
     flag_limit: Option<NonZeroUsize>,
     flag_breakdown: bool,
     flag_unique_matches: Option<String>,
-    flag_sep: String,
+    flag_sep: Option<String>,
     flag_keep_unmatched: bool,
     flag_patterns: Option<String>,
     flag_pattern_column: Option<Selector>,
@@ -1619,22 +1620,35 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                         }
                     } else {
                         record.write_field(|mut bytes| {
-                            for (i, m) in matches.iter().copied().enumerate() {
-                                if i > 0 {
-                                    bytes.extend_from_slice(args.flag_sep.as_bytes());
-                                }
-
+                            let match_names = matches.iter().copied().map(|m| {
                                 if let Some(names) = &associated {
-                                    bytes.extend_from_slice(&names[m]);
+                                    &names[m]
                                 } else if let Some(p) = &patterns {
-                                    bytes.extend_from_slice(p[m].as_bytes());
+                                    p[m].as_bytes()
                                 } else {
-                                    bytes.extend_from_slice(
-                                        args.arg_pattern.as_ref().unwrap().as_bytes(),
-                                    );
+                                    args.arg_pattern.as_ref().unwrap().as_bytes()
                                 }
+                            });
+
+                            if let Some(sep) = &args.flag_sep {
+                                for (i, m) in match_names.enumerate() {
+                                    if i > 0 {
+                                        bytes.extend_from_slice(sep.as_bytes());
+                                    }
+
+                                    bytes.extend_from_slice(m);
+                                }
+                            } else {
+                                serde_json::to_writer(
+                                    bytes,
+                                    &IteratorSerializer::new(
+                                        match_names.map(|name| from_utf8(name).unwrap()),
+                                    ),
+                                )
+                                .unwrap()
                             }
                         });
+
                         record_to_write_opt.replace(record);
                     }
                 }
@@ -1796,18 +1810,32 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 }
             } else {
                 record.write_field(|mut bytes| {
-                    for (i, m) in matches.iter().copied().enumerate() {
-                        if i > 0 {
-                            bytes.extend_from_slice(args.flag_sep.as_bytes());
-                        }
-
+                    let match_names = matches.iter().copied().map(|m| {
                         if let Some(names) = &associated {
-                            bytes.extend_from_slice(&names[m]);
+                            &names[m]
                         } else if let Some(p) = &patterns {
-                            bytes.extend_from_slice(p[m].as_bytes());
+                            p[m].as_bytes()
                         } else {
-                            bytes.extend_from_slice(args.arg_pattern.as_ref().unwrap().as_bytes());
+                            args.arg_pattern.as_ref().unwrap().as_bytes()
                         }
+                    });
+
+                    if let Some(sep) = &args.flag_sep {
+                        for (i, m) in match_names.enumerate() {
+                            if i > 0 {
+                                bytes.extend_from_slice(sep.as_bytes());
+                            }
+
+                            bytes.extend_from_slice(m);
+                        }
+                    } else {
+                        serde_json::to_writer(
+                            bytes,
+                            &IteratorSerializer::new(
+                                match_names.map(|name| from_utf8(name).unwrap()),
+                            ),
+                        )
+                        .unwrap()
                     }
                 });
 

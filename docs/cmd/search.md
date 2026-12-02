@@ -278,13 +278,13 @@ multiple patterns options:
                                  the -k/--keep-unmatched flag is used. You might want to use it with --overlapping
                                  sometimes when your patterns are themselves overlapping or you might
                                  be surprised by the tallies.
-    -U, --unique-matches <name>  When used with --patterns, will add a column containing a list of
-                                 unique matched patterns for each row, separated by the --sep character.
+    -U, --unique-matches <name>  When used with --patterns, will add a column containing the list of
+                                 distinct matched patterns for each row. By default the list will be
+                                 serialized as JSON, or joined by a separator you can provide to the --sep flag.
                                  Will not include rows that have no matches in the output unless
                                  the -k/--keep-unmatched flag is used. Patterns can also be given a name through
                                  the --name-column flag.
     --sep <char>                 Character to use to join pattern matches when using -U/--unique-matches.
-                                 [default: |]
     --patterns <path>            Path to a text file (use "-" for stdin), containing multiple
                                  patterns, one per line, to search at once.
     --pattern-column <name>      When given a column name, --patterns file will be considered a CSV
