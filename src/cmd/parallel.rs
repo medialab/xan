@@ -18,7 +18,7 @@ use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use phylacter::{TopKHeapMapWithTies, cmp::MaybeReverse};
 use rayon::{ThreadPoolBuilder, prelude::*};
 use simd_csv::{ByteRecord, Selector};
-use tempfile::{NamedTempFile, TempDir};
+use tempfile::{NamedTempFile, TempDir, TempPath};
 
 use crate::cmd::progress::get_progress_style;
 use crate::cmd::top::Value as TopValue;
@@ -1673,13 +1673,13 @@ impl Args {
         }
 
         impl PersistMode {
-            fn persist(&self, named_tmp_file: NamedTempFile) -> CliResult<()> {
+            fn persist(&self, tmp_path: TempPath) -> CliResult<()> {
                 match self {
                     Self::Inplace(new_path) => {
-                        named_tmp_file.persist(new_path).map_err(|err| err.error)?;
+                        tmp_path.persist(new_path).map_err(|err| err.error)?;
                     }
                     Self::Replace { new_path, old_path } => {
-                        named_tmp_file.persist(new_path).map_err(|err| err.error)?;
+                        tmp_path.persist(new_path).map_err(|err| err.error)?;
                         fs::remove_file(old_path)?;
                     }
                 }
@@ -1698,7 +1698,7 @@ impl Args {
             })
             .transpose()?;
 
-        let tmp_files_mutex_opt: Option<Mutex<Vec<(PersistMode, NamedTempFile)>>> =
+        let tmp_files_mutex_opt: Option<Mutex<Vec<(PersistMode, TempPath)>>> =
             (tmp_dir_opt.is_some() && self.flag_atomicity.is_all())
                 .then(|| Mutex::new(Vec::with_capacity(inputs.len())));
 
@@ -1760,7 +1760,11 @@ impl Args {
             }
 
             if let Some(tmp_path) = tmp_path_opt {
-                let named_tmp_file = NamedTempFile::from_parts(output_file, tmp_path);
+                // NOTE: we close the output file eagerly so that `--atomicity all`
+                // does not keep every temporary file opened until all inputs are
+                // processed, which could exhaust the opened file descriptors limit
+                // when processing a large number of files.
+                drop(output_file);
 
                 let persist_mode = if self.flag_replace {
                     PersistMode::Replace {
@@ -1775,9 +1779,9 @@ impl Args {
                     tmp_files_mutex
                         .lock()
                         .unwrap()
-                        .push((persist_mode, named_tmp_file));
+                        .push((persist_mode, tmp_path));
                 } else {
-                    persist_mode.persist(named_tmp_file)?;
+                    persist_mode.persist(tmp_path)?;
                 }
             }
 
@@ -1787,8 +1791,8 @@ impl Args {
         })?;
 
         if let Some(tmp_files_mutex) = tmp_files_mutex_opt {
-            for (persist_mode, named_tmp_file) in tmp_files_mutex.into_inner().unwrap() {
-                persist_mode.persist(named_tmp_file)?;
+            for (persist_mode, tmp_path) in tmp_files_mutex.into_inner().unwrap() {
+                persist_mode.persist(tmp_path)?;
             }
         }
 
