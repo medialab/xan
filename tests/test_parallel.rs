@@ -456,6 +456,60 @@ fn parallel_map_replace() {
     assert_eq!(got2, &[["color"], ["red"]]);
 }
 
+#[cfg(unix)]
+#[test]
+fn parallel_map_inplace_many_files_all_atomicity() {
+    // This is a regression test: `--atomicity all` (the default) used to keep
+    // every temporary file opened until all inputs were processed, which could
+    // exhaust the opened file descriptors limit with a large number of files.
+    // The command is run through `sh` so that the limit can be lowered.
+    let wrk = Workdir::new("parallel_map_inplace_many_files_all_atomicity");
+
+    let count = 200;
+
+    for i in 0..count {
+        wrk.create(
+            &format!("data{}.csv", i),
+            vec![svec!["color"], svec!["blue"], svec!["yellow"]],
+        );
+    }
+
+    let inner = wrk.command("parallel");
+    let mut cmd = std::process::Command::new("sh");
+    cmd.arg("-c")
+        .arg("ulimit -n 100 && exec \"$@\"")
+        .arg("sh")
+        .arg(inner.get_program())
+        .args(inner.get_args());
+    if let Some(dir) = inner.get_current_dir() {
+        cmd.current_dir(dir);
+    }
+    for (key, value) in inner.get_envs() {
+        if let Some(value) = value {
+            cmd.env(key, value);
+        }
+    }
+    cmd.arg("map")
+        .arg("--inplace")
+        .args(["--tmp-dir", wrk.dir_as_str()])
+        .args(["-t", "4"])
+        .args(["-P", "slice -l 1"]);
+    for i in 0..count {
+        cmd.arg(format!("data{}.csv", i));
+    }
+
+    wrk.assert_success(&mut cmd);
+
+    assert_eq!(wrk.ls().len(), count);
+
+    for i in 0..count {
+        let mut cmd = wrk.command("cat");
+        cmd.arg("rows").arg(format!("data{}.csv", i));
+        let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+        assert_eq!(got, &[["color"], ["blue"]]);
+    }
+}
+
 #[test]
 fn parallel_map_inplace_file_atomicity() {
     let wrk = Workdir::new("parallel_map_inplace_file_atomicity");
