@@ -961,7 +961,8 @@ impl Args {
                     cmd.stdin(File::open(path)?);
                 }
                 Input::FileChunk(file_chunk) => {
-                    let mut slice_child = Command::new(env::current_exe()?)
+                    let mut slice_cmd = Command::new(env::current_exe()?);
+                    slice_cmd
                         .stdin(Stdio::null())
                         .stdout(Stdio::piped())
                         .stderr(Stdio::piped())
@@ -970,9 +971,13 @@ impl Args {
                         .arg(file_chunk.from.to_string())
                         .arg("--end-byte")
                         .arg(file_chunk.to.to_string())
-                        .arg("--raw")
-                        .arg(&file_chunk.file_path)
-                        .spawn()?;
+                        .arg("--raw");
+
+                    if self.flag_no_headers {
+                        slice_cmd.arg("-n");
+                    }
+
+                    let mut slice_child = slice_cmd.arg(&file_chunk.file_path).spawn()?;
 
                     cmd.stdin(
                         slice_child
@@ -1020,20 +1025,23 @@ impl Args {
             let mut children: Vec<Child> = Vec::new();
 
             if let Input::FileChunk(file_chunk) = input {
-                children.push(
-                    Command::new(exe.clone())
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::piped())
-                        .stderr(Stdio::piped())
-                        .arg("slice")
-                        .arg("--byte-offset")
-                        .arg(file_chunk.from.to_string())
-                        .arg("--end-byte")
-                        .arg(file_chunk.to.to_string())
-                        .arg("--raw")
-                        .arg(&file_chunk.file_path)
-                        .spawn()?,
-                );
+                let mut slice_cmd = Command::new(exe.clone());
+                slice_cmd
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .arg("slice")
+                    .arg("--byte-offset")
+                    .arg(file_chunk.from.to_string())
+                    .arg("--end-byte")
+                    .arg(file_chunk.to.to_string())
+                    .arg("--raw");
+
+                if self.flag_no_headers {
+                    slice_cmd.arg("-n");
+                }
+
+                children.push(slice_cmd.arg(&file_chunk.file_path).spawn()?);
             }
 
             for step in parse_pipeline(preprocessing)? {
