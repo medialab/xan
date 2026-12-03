@@ -534,3 +534,32 @@ fn parallel_map_replace_file_atomicity() {
     assert_eq!(got1, &[["color"], ["blue"]]);
     assert_eq!(got2, &[["color"], ["red"]]);
 }
+
+#[test]
+fn parallel_cat_no_headers_chunked() {
+    // NOTE: related to https://github.com/medialab/xan/issues/1274
+    // When a single CSV file without headers is split into chunks, each chunk
+    // is read through a spawned `xan slice --raw` child. The child must know
+    // the file has no headers, otherwise it emits the first data row as a
+    // header row for every chunk, duplicating it in the output.
+    let wrk = Workdir::new("parallel_cat_no_headers_chunked");
+
+    let rows: Vec<String> = (0..1000).map(|i| format!("name-{}", i)).collect();
+    wrk.write("data.csv", &(rows.join("\n") + "\n"));
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("cat")
+        .args(["-n", "-t", "4"])
+        .args(["-P", "slice -l 100000"])
+        .arg("data.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+
+    let mut got_names: Vec<String> = got.into_iter().map(|record| record[0].clone()).collect();
+    got_names.sort();
+
+    let mut expected_names = rows.clone();
+    expected_names.sort();
+
+    assert_eq!(got_names, expected_names);
+}
