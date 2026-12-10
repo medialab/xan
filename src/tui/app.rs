@@ -146,7 +146,19 @@ impl ViewApp {
 
         frame.render_widget(self.title(),title);
 
-        scroll_table::draw(frame, &mut self.scroll_table, main);
+        let mut table_size = self.scroll_table.total_size();
+        // when the table does not fit horizontally, the horizontal scrollbar
+        // steals the last row of the body: reserve it, otherwise the last
+        // record gets hidden and a (useless) vertical scrollbar appears
+        if table_size.width > main.width {
+            table_size.height = table_size.height.saturating_add(1);
+        }
+        let [table, _] =
+            Layout::horizontal([Constraint::Max(table_size.width), Constraint::Min(0)]).areas(main);
+        let [table, _] =
+            Layout::vertical([Constraint::Max(table_size.height), Constraint::Min(0)]).areas(table);
+
+        scroll_table::draw(frame, &mut self.scroll_table, table);
 
         frame.render_widget(self.footer(), footer);
 

@@ -153,6 +153,28 @@ impl ScrollTable {
         self.viewport
     }
 
+    pub fn total_size(&self) -> Size {
+        let borders = if self.frame.external_borders { 2 } else { 0 };
+
+        // frozen column + body + trailing padding + 1 (scrollbar / right edge)
+        let width = self.get_frozen_space() as usize
+            + self.body_size.width as usize
+            + self.frame.padding
+            + 1
+            + borders;
+
+        let height = self.header_height() as usize
+            + self.hr_height() as usize
+            + self.n_rows()
+            + borders;
+
+        Size::new(
+            width.min(u16::MAX as usize) as u16,
+            height.min(u16::MAX as usize) as u16,
+        )
+    }
+
+
     fn set_viewport(&mut self, area: Rect) {
         self.viewport.width = area.width.saturating_sub(1);
         self.viewport.height = area.height.saturating_sub(1);
@@ -626,7 +648,7 @@ pub fn draw(frame: &mut Frame, table: &mut ScrollTable, outer: Rect) {
     table.ensure_selected_visible();
 
     let mut body =
-        ScrollView::new(table.body_size).scrollbars_visibility(ScrollbarVisibility::Always);
+        ScrollView::new(table.body_size).scrollbars_visibility(ScrollbarVisibility::Automatic);
 
     let body_table = table_from_parts(
         &table.rows,
