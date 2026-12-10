@@ -61,7 +61,7 @@ impl FrameIntensity {
         match self {
             FrameIntensity::Low => base.fg(Color::DarkGray).add_modifier(Modifier::DIM),
             FrameIntensity::Medium => base.fg(Color::DarkGray),
-            FrameIntensity::High => base.fg(Color::Reset).add_modifier(Modifier::DIM),
+            FrameIntensity::High => base.fg(Color::Reset).bg(Color::Reset).add_modifier(Modifier::DIM),
         }
     }
 }
