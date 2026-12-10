@@ -699,11 +699,12 @@ pub fn draw(frame: &mut Frame, table: &mut ScrollTable, outer: Rect) {
         frame.render_stateful_widget(ruler, ruler_area, &mut ruler_state);
     }
 
+    let edges = table_edges(table, right, body_area, off);
+
     if let Some(frozen_col) = table.frozen() {
-        draw_frozen(frame, frozen_col, table, left);
+        draw_frozen(frame, frozen_col, table, left, edges.hscroll);
     }
 
-    let edges = table_edges(table, right, body_area, off);
     draw_junctions(frame.buffer_mut(), table, outer, left, right, off.x, edges);
     draw_table_edges(frame.buffer_mut(), table, outer, left, right, body_area, off.x, edges);
 }
@@ -714,11 +715,31 @@ pub fn draw(frame: &mut Frame, table: &mut ScrollTable, outer: Rect) {
 struct TableEdges {
     x: Option<u16>,
     y: Option<u16>,
+    /// whether the body's horizontal scrollbar is displayed (it then takes
+    /// the last row of the body area)
+    hscroll: bool,
+}
+
+/// Mirrors `ScrollView`'s scrollbar visibility logic for
+/// `ScrollbarVisibility::Automatic` in both directions (it is not public).
+fn horizontal_scrollbars_visible(content: Size, area: Rect) -> bool {
+    let h_space = area.width as i32 - content.width as i32;
+
+    match h_space.signum() {
+        0 | 1 => false,
+        -1 => true,
+        _ => true,
+    }
 }
 
 fn table_edges(table: &ScrollTable, right: Rect, body_area: Rect, off: Position) -> TableEdges {
+    let hscroll = horizontal_scrollbars_visible(table.body_size, body_area);
+
     if !table.frame.external_borders {
-        return TableEdges::default();
+        return TableEdges {
+            hscroll,
+            ..TableEdges::default()
+        };
     }
 
     // last column of `right` is taken by the vertical scrollbar
@@ -731,13 +752,13 @@ fn table_edges(table: &ScrollTable, right: Rect, body_area: Rect, off: Position)
         .filter(|&x| x < right_end)
         .map(|x| x as u16);
 
-    // last row of `body_area` is taken by the horizontal scrollbar
-    let body_bottom = body_area.bottom().saturating_sub(1) as usize;
+    // last row of `body_area` is taken by the horizontal scrollbar, if any
+    let body_bottom = body_area.bottom().saturating_sub(hscroll as u16) as usize;
     let y = Some(body_area.y as usize + table.n_rows().saturating_sub(off.y as usize))
         .filter(|&y| y < body_bottom)
         .map(|y| y as u16);
 
-    TableEdges { x, y }
+    TableEdges { x, y, hscroll }
 }
 
 fn draw_table_edges(
@@ -782,13 +803,18 @@ fn draw_table_edges(
 
     if let Some(x) = edges.x {
         let vertical = table.frame.vertical.encode_utf8(&mut tmp).to_string();
-        let end = edges.y.unwrap_or(body_area.bottom().saturating_sub(1));
+        let end = edges
+            .y
+            .unwrap_or(body_area.bottom().saturating_sub(edges.hscroll as u16));
         for y in right.top()..end {
             if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
                 cell.set_symbol(&vertical).set_style(table.frame.style);
             }
         }
         set_symbol_at(buf, x, outer.top(), table.frame.tee_down);
+        if edges.y.is_none() && !edges.hscroll {
+            set_symbol_at(buf, x, outer.bottom().saturating_sub(1), table.frame.tee_up);
+        }
         if let Some(y) = ruler_y {
             set_symbol_at(buf, x, y, table.frame.tee_left);
         }
@@ -825,8 +851,11 @@ fn draw_junctions(
     let separator_x = table.frozen().map(|_| left.right().saturating_sub(1));
 
     if table.frame.external_borders {
-        // scrollable column delimiters only reach the top border
-        // (the horizontal scrollbar sits between them and the bottom border)
+        // scrollable column delimiters reach the top border, and the bottom
+        // one unless the horizontal scrollbar or the table's bottom edge
+        // sits between them
+        let reach_bottom = !edges.hscroll && edges.y.is_none();
+        let bottom_y = outer.bottom().saturating_sub(1);
         for d in table.delimiter_positions() {
             if d < off_x {
                 continue;
@@ -836,6 +865,9 @@ fn draw_junctions(
                 break;
             }
             set_symbol_at(buf, x, outer.top(), table.frame.tee_down);
+            if reach_bottom {
+                set_symbol_at(buf, x, bottom_y, table.frame.tee_up);
+            }
         }
 
         // frozen separator spans the whole height
@@ -870,7 +902,13 @@ fn draw_junctions(
     }
 }
 
-pub fn draw_frozen(frame: &mut Frame, frozen: usize, table: &ScrollTable, area: Rect) {
+pub fn draw_frozen(
+    frame: &mut Frame,
+    frozen: usize,
+    table: &ScrollTable,
+    area: Rect,
+    hscroll: bool,
+) {
     let separator = Block::new()
         .borders(Borders::RIGHT)
         .border_type(table.frame.border_type)
@@ -901,10 +939,11 @@ pub fn draw_frozen(frame: &mut Frame, frozen: usize, table: &ScrollTable, area: 
         );
     }
 
+    // the horizontal scrollbar, if any, takes the last row
     let left_column_area = Rect {
-        height: left_column_area.height.saturating_sub(1),
+        height: left_column_area.height.saturating_sub(hscroll as u16),
         ..left_column_area
-    }; // -1 : scrollbar
+    };
     let mut left_column =
         ScrollView::new(Size::new(table.frozen_step() as u16, table.n_rows() as u16))
             .scrollbars_visibility(ScrollbarVisibility::Never);
