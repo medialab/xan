@@ -8,7 +8,7 @@ use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Position, Rect, Size},
     style::{Color, Modifier, Style},
-    widgets::{Block, Borders, Cell, Row, Table, TableState},
+    widgets::{Block, Borders, Cell, HighlightSpacing, Row, Table, TableState},
 };
 use simd_csv::StringRecord;
 use tui_scrollview::{ScrollView, ScrollViewState, ScrollbarVisibility};
@@ -64,7 +64,8 @@ impl ScrollTable {
     pub fn update_body_width(&mut self) -> u16 {
         let n = self.n_cols();
         let widths: usize = (0..n).map(|s| self.scroll_width(s)).sum();
-        let total = widths + self.col_spacing() * n.saturating_sub(1);
+        // each column is surrounded by `padding` and separated by a delimiter
+        let total = widths + self.col_spacing() * n.saturating_sub(1) + 2 * self.frame.padding;
         self.body_size.width = total.min(u16::MAX as usize) as u16;
         self.body_size.width
     }
@@ -156,10 +157,9 @@ impl ScrollTable {
     pub fn total_size(&self) -> Size {
         let borders = if self.frame.external_borders { 2 } else { 0 };
 
-        // frozen column + body + trailing padding + 1 (scrollbar / right edge)
+        // frozen column + body + 1 (scrollbar / right edge)
         let width = self.get_frozen_space() as usize
             + self.body_size.width as usize
-            + self.frame.padding
             + 1
             + borders;
 
@@ -193,12 +193,15 @@ impl ScrollTable {
         self.cols[self.resolve_col(s)].allowed_width()
     }
 
+    /// Start of column `s`, including its left padding.
     fn col_start(&self, s: usize) -> usize {
         self.cum_sum[s]
     }
 
+    /// End of column `s`, including its right padding (i.e. position of the
+    /// delimiter following it).
     fn col_end(&self, s: usize) -> usize {
-        self.cum_sum[s] + self.scroll_width(s)
+        self.cum_sum[s] + self.scroll_width(s) + 2 * self.frame.padding
     }
 
     pub fn col_step(&self, col: usize) -> usize {
@@ -493,14 +496,14 @@ impl ScrollTable {
     }
 
     fn delimiter_positions(&self) -> impl Iterator<Item = u16> + '_ {
-        let padding = self.frame.padding;
         (0..self.n_cols().saturating_sub(1))
-            .map(move |s| (self.col_end(s) + padding).min(u16::MAX as usize) as u16)
+            .map(move |s| self.col_end(s).min(u16::MAX as usize) as u16)
     }
 
     fn get_frozen_space(&self) -> u16 {
         if self.frozen.is_some() {
-            (self.frozen_step() + 1).min(u16::MAX as usize) as u16 // +1 : bord droit du séparateur
+            // padding + column + padding + separator
+            self.frozen_step().min(u16::MAX as usize) as u16
         } else {
             0
         }
@@ -647,6 +650,10 @@ pub fn draw(frame: &mut Frame, table: &mut ScrollTable, outer: Rect) {
     table.set_viewport(body_area);
     table.ensure_selected_visible();
 
+    // left padding of the first column, as the table's selection column so
+    // that row styles (highlight, stripes) also cover it
+    let left_padding = " ".repeat(table.frame.padding);
+
     let mut body =
         ScrollView::new(table.body_size).scrollbars_visibility(ScrollbarVisibility::Automatic);
 
@@ -658,6 +665,8 @@ pub fn draw(frame: &mut Frame, table: &mut ScrollTable, outer: Rect) {
         table.frame.striped,
     )
     .column_spacing(table.col_spacing() as u16)
+    .highlight_symbol(left_padding.as_str())
+    .highlight_spacing(HighlightSpacing::Always)
     .column_highlight_style(table.style.body_col_highlight)
     .cell_highlight_style(table.style.body_cell_highlight);
 
@@ -673,7 +682,9 @@ pub fn draw(frame: &mut Frame, table: &mut ScrollTable, outer: Rect) {
             .scrollbars_visibility(ScrollbarVisibility::Never);
 
         let header_table = headers_from_parts(table, &table.style.table.header, &scrollable_cols)
-            .column_spacing(table.col_spacing() as u16);
+            .column_spacing(table.col_spacing() as u16)
+            .highlight_symbol(left_padding.as_str())
+            .highlight_spacing(HighlightSpacing::Always);
         header.render_widget(header_table, header.area());
         let header_inner = header.area();
         draw_col_delimiters(header.buf_mut(), table, header_inner);
@@ -746,7 +757,7 @@ fn table_edges(table: &ScrollTable, right: Rect, body_area: Rect, off: Position)
     let right_end = right.right().saturating_sub(1) as usize;
     let x = (table.n_cols() > 0)
         .then(|| {
-            let w = table.body_size.width as usize + table.frame.padding;
+            let w = table.body_size.width as usize;
             right.x as usize + w.saturating_sub(off.x as usize)
         })
         .filter(|&x| x < right_end)
@@ -916,6 +927,11 @@ pub fn draw_frozen(
     let left_inner = separator.inner(area);
     frame.render_widget(separator, area);
 
+    // frozen_step() reserves `padding` on both sides of the column: the left
+    // one is the table's selection column, so that row styles (highlight,
+    // stripes) also cover it
+    let left_padding = " ".repeat(table.frame.padding);
+
     let [corner, ruler_area, left_column_area] = Layout::vertical([
         Constraint::Length(table.header_height()),
         Constraint::Length(table.hr_height()),
@@ -934,7 +950,9 @@ pub fn draw_frozen(
     }
     if !table.hide_headers {
         frame.render_widget(
-            headers_from_parts(table, &table.style.frozen.header, &[frozen]),
+            headers_from_parts(table, &table.style.frozen.header, &[frozen])
+                .highlight_symbol(left_padding.as_str())
+                .highlight_spacing(HighlightSpacing::Always),
             corner,
         );
     }
@@ -953,7 +971,9 @@ pub fn draw_frozen(
         &table.style.frozen,
         &[frozen],
         table.frame.striped,
-    );
+    )
+    .highlight_symbol(left_padding.as_str())
+    .highlight_spacing(HighlightSpacing::Always);
 
     let mut frozen_row_state = TableState::new().with_selected(table.table_state.selected());
     left_column.render_stateful_widget(frozen_table, left_column.area(), &mut frozen_row_state);
