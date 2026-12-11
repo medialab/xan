@@ -35,7 +35,7 @@ impl ViewApp {
         if let Some(row) = first_row {
             if !all_records {
                 let n_cols = row.1.len();
-                rows.push((StringRecord::from_iter(vec!["..."; n_cols]), vec![DataType::Nullish; n_cols]));
+                rows.push((StringRecord::from_iter(vec!["…"; n_cols]), vec![DataType::Nullish; n_cols]));
             }
         }
         let viewstyle = style.unwrap_or(&CLASSIC_VIEWSTYLE);
