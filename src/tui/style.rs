@@ -14,7 +14,6 @@ pub struct ScrollTableStyle {
     pub body_col_highlight: Style,
     pub body_cell_highlight: Style,
     pub frozen: BasicTableStyle,
-    pub separator: Style,
 }
 
 #[derive(Debug)]
@@ -29,9 +28,9 @@ const CLASSIC_BASIC_TABLE_STYLE: BasicTableStyle = BasicTableStyle {
 };
 
 const CLASSIC_FROZEN_STYLE: BasicTableStyle = BasicTableStyle {
-    header: Style::new().italic().bold().reversed().green(),
-    body_text: Style::new().italic(),
-    body_row_highlight: Style::new().on_light_yellow().bold(),
+    header: Style::new().bold().on_cyan(),
+    body_text: Style::new(),
+    body_row_highlight: Style::new().bold().bg(Color::Black),
 };
 
 const CLASSIC_SCROLLTABLE_STYLE: ScrollTableStyle = ScrollTableStyle {
@@ -39,7 +38,6 @@ const CLASSIC_SCROLLTABLE_STYLE: ScrollTableStyle = ScrollTableStyle {
     body_col_highlight: Style::new().bg(Color::Black),
     body_cell_highlight: Style::new().reversed(),
     frozen: CLASSIC_FROZEN_STYLE,
-    separator: Style::new().red(),
 };
 
 pub const CLASSIC_VIEWSTYLE: ViewStyle = ViewStyle {
@@ -59,6 +57,13 @@ pub struct FrameTheme {
     pub padding: usize,
     pub external_borders: bool,
     pub border_type: BorderType,
+    /// border type of the separator between frozen and scrollable columns
+    pub separator_border_type: BorderType,
+    /// junctions of the frozen separator with the top border, the bottom
+    /// border and the header ruler
+    pub separator_tee_down: char,
+    pub separator_tee_up: char,
+    pub separator_cross: char,
     pub hr_under_headers: bool,
     pub striped: bool,
     pub style: Style,
@@ -84,6 +89,10 @@ impl Default for FrameTheme {
             padding: 1,
             external_borders: true,
             border_type: BorderType::Plain,
+            separator_border_type: BorderType::Double,
+            separator_tee_down: '╥',
+            separator_tee_up: '╨',
+            separator_cross: '╫',
             hr_under_headers: true,
             striped: false,
             style: Style::new().fg(Color::DarkGray),

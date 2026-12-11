@@ -229,6 +229,10 @@ impl ViewTheme {
     fn tui_frame(&self, intensity: FrameIntensity) -> FrameTheme {
         use ratatui::widgets::BorderType;
 
+        // the frozen separator is drawn with double lines, except for
+        // invisible themes where its junctions must stay blank
+        let invisible = self.box_chars == INVISIBLE_BOX_CHARS;
+
         FrameTheme {
             vertical: self.vertical(),
             horizontal: self.box_chars[BoxChar::Horizontal as usize],
@@ -245,6 +249,14 @@ impl ViewTheme {
             } else {
                 BorderType::Plain
             },
+            separator_border_type: if invisible {
+                BorderType::Plain
+            } else {
+                BorderType::Double
+            },
+            separator_tee_down: if invisible { self.cross_bottom() } else { '╥' },
+            separator_tee_up: if invisible { self.cross_up() } else { '╨' },
+            separator_cross: if invisible { self.cross_full() } else { '╫' },
             hr_under_headers: self.hr_under_headers,
             striped: self.striped,
             style: intensity.tui_style(),

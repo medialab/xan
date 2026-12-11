@@ -808,7 +808,7 @@ fn draw_table_edges(
         }
 
         if let Some(x) = separator_x {
-            set_symbol_at(buf, x, y, table.frame.cross);
+            set_symbol_at(buf, x, y, table.frame.separator_cross);
         }
     }
 
@@ -883,8 +883,8 @@ fn draw_junctions(
 
         // frozen separator spans the whole height
         if let Some(x) = separator_x {
-            set_symbol_at(buf, x, outer.top(), table.frame.tee_down);
-            set_symbol_at(buf, x, outer.bottom().saturating_sub(1), table.frame.tee_up);
+            set_symbol_at(buf, x, outer.top(), table.frame.separator_tee_down);
+            set_symbol_at(buf, x, outer.bottom().saturating_sub(1), table.frame.separator_tee_up);
         }
 
         if let Some(y) = ruler_y {
@@ -909,7 +909,7 @@ fn draw_junctions(
     }
 
     if let (Some(x), Some(y)) = (separator_x, ruler_y) {
-        set_symbol_at(buf, x, y, table.frame.cross);
+        set_symbol_at(buf, x, y, table.frame.separator_cross);
     }
 }
 
@@ -922,8 +922,8 @@ pub fn draw_frozen(
 ) {
     let separator = Block::new()
         .borders(Borders::RIGHT)
-        .border_type(table.frame.border_type)
-        .style(table.style.separator);
+        .border_type(table.frame.separator_border_type)
+        .border_style(table.frame.style);
     let left_inner = separator.inner(area);
     frame.render_widget(separator, area);
 
