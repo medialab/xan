@@ -6,8 +6,6 @@ use ratatui::{
     layout::{Constraint, Layout},
     text::{Line, Span},
     style::Style,
-    widgets::{Block, Borders, Paragraph},
-    text::Text,
     crossterm::event::{self, Event, KeyEventKind, KeyCode},
     DefaultTerminal,
 };
@@ -24,7 +22,6 @@ pub struct ViewApp {
     scroll_table: ScrollTable,
     show_info: bool,
     all_records: bool,
-    hide_headers: bool,
     hide_index: bool,
     quit: bool,
 }
@@ -43,7 +40,7 @@ impl ViewApp {
         }
         let viewstyle = style.unwrap_or(&CLASSIC_VIEWSTYLE);
         let scroll_table = ScrollTable::new(headers, rows, cols, &viewstyle.scroll_table, frame, hide_headers, all_records);
-        Self { name, scroll_table, show_info: false, all_records, hide_headers, hide_index, quit: false }
+        Self { name, scroll_table, show_info: false, all_records, hide_index, quit: false }
     }
 
     pub fn n_rows(&self) -> usize {
@@ -205,9 +202,5 @@ impl ViewApp {
 
     pub fn last_col_view(&self, off_x: u16, view_w: u16) -> usize {
         self.scroll_table.last_col_view(off_x, view_w)
-    }
-
-    pub fn scrollable_columns(&self) -> Vec<usize> {
-        self.scroll_table.scrollable_columns()
     }
 }

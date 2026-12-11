@@ -7,7 +7,7 @@ use ratatui::{
     Frame,
     buffer::Buffer,
     layout::{Constraint, Layout, Position, Rect, Size},
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     widgets::{Block, Borders, Cell, HighlightSpacing, Row, Table, TableState},
 };
 use simd_csv::StringRecord;
@@ -81,10 +81,6 @@ impl ScrollTable {
             .collect();
     }
 
-    pub fn frame(&self) -> &FrameTheme {
-        &self.frame
-    }
-
     fn col_spacing(&self) -> usize {
         self.frame.col_spacing()
     }
@@ -107,18 +103,10 @@ impl ScrollTable {
         self.frozen
     }
 
-    pub fn frozen_name(&self) -> &str {
-        self.frozen.and_then(|f| self.headers.get(f)).unwrap_or("-")
-    }
-
     pub fn n_cols(&self) -> usize {
         self.cols
             .len()
             .saturating_sub(self.frozen.is_some() as usize)
-    }
-
-    pub fn n_cols_original(&self) -> usize {
-        self.cols.len()
     }
 
     pub fn n_rows(&self) -> usize {
@@ -128,10 +116,6 @@ impl ScrollTable {
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
-
-    // pub fn header(&self, i: usize) -> Option<&str> {
-    //     self.headers.get(i)
-    // }
 
     pub fn selected_row(&self) -> Option<usize> {
         self.table_state.selected()
@@ -204,21 +188,9 @@ impl ScrollTable {
         self.cum_sum[s] + self.scroll_width(s) + 2 * self.frame.padding
     }
 
-    pub fn col_step(&self, col: usize) -> usize {
-        if col < self.n_cols() {
-            self.scroll_width(col) + self.col_spacing()
-        } else {
-            0
-        }
-    }
-
     fn frozen_step(&self) -> usize {
         self.frozen
             .map_or(0, |f| self.cols[f].allowed_width() + self.col_spacing())
-    }
-
-    pub fn col_widths(&self) -> impl Iterator<Item = u16> + '_ {
-        self.cols.iter().map(|col| col.allowed_width() as u16)
     }
 
     pub fn width_until(&self, col: usize) -> usize {
@@ -245,10 +217,6 @@ impl ScrollTable {
 
     pub fn offset(&self) -> Position {
         self.scroll_state.offset()
-    }
-
-    pub fn set_offset(&mut self, off: Position) {
-        self.scroll_state.set_offset(off);
     }
 
     fn offset_x(&self) -> usize {
@@ -471,14 +439,6 @@ impl ScrollTable {
                 self.apply_frozen(Some(selected), selected);
             }
         }
-    }
-
-    pub fn set_frozen(&mut self, frozen: usize) {
-        if self.cols.len() < 2 || frozen >= self.cols.len() {
-            return;
-        }
-        let focus = self.selected_col();
-        self.apply_frozen(Some(frozen), focus);
     }
 
     fn apply_frozen(&mut self, new_frozen: Option<usize>, focus: usize) {
