@@ -137,6 +137,9 @@ select options:
                          the selection that does not exist in the file,
                          instead of raising an error. Cannot be used when
                          evaluating an expression nor with --no-headers.
+    --raw                Forego output standardization to force the fast path
+                         forwarding projected CSV data as-is. Does not work
+                         with -e, -f nor -M.
 
 Common options:
     -h, --help             Display this message

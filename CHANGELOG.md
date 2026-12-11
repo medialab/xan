@@ -52,6 +52,7 @@ The **laminated** update.
 * Adding `xan c` alias for `xan count`.
 * Adding `xan view --diff`.
 * Adding the `-f/--evaluate-file` flag to `xan agg`, `xan groupby` & `xan parallel (agg|groupby)`.
+* Adding `xan select --raw` & `xan drop --raw`.
 
 *Fixes*
 

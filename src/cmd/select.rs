@@ -145,6 +145,9 @@ select options:
                          the selection that does not exist in the file,
                          instead of raising an error. Cannot be used when
                          evaluating an expression nor with --no-headers.
+    --raw                Forego output standardization to force the fast path
+                         forwarding projected CSV data as-is. Does not work
+                         with -e, -f nor -M.
 
 Common options:
     -h, --help             Display this message
@@ -166,6 +169,7 @@ struct Args {
     flag_evaluate: bool,
     flag_evaluate_file: bool,
     flag_add_missing: bool,
+    flag_raw: bool,
 }
 
 impl Args {
@@ -180,6 +184,11 @@ impl Args {
 
         if self.flag_add_missing && self.flag_no_headers {
             Err("-M/--add-missing cannot be used with -n/--no-headers!")?;
+        }
+
+        if self.flag_raw && (self.flag_evaluate || self.flag_evaluate_file || self.flag_add_missing)
+        {
+            Err("--raw does not work with -e, -f nor -M!")?;
         }
 
         if self.flag_evaluate_file {
@@ -224,7 +233,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         Ok(wtr.flush()?)
     } else {
         let mut rdr = rconfig.simd_zero_copy_reader()?;
-        let wconfig = Config::new(&args.flag_output);
+        let mut wconfig = Config::new(&args.flag_output);
+
+        if args.flag_raw {
+            wconfig.delimiter = rconfig.delimiter;
+        }
+
         let mut wtr = wconfig.simd_writer()?;
 
         let headers = rdr.byte_headers()?.clone();
