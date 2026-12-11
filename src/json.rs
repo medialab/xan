@@ -13,8 +13,9 @@ use simd_json::{
 };
 
 use crate::moonblade::{Path, Step};
+use crate::serialize::AmortizedSerializer;
 
-struct SerializableTapeValue<'tape, 'input>(TapeValue<'tape, 'input>);
+pub struct SerializableTapeValue<'tape, 'input>(pub TapeValue<'tape, 'input>);
 
 impl Serialize for SerializableTapeValue<'_, '_> {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
@@ -565,36 +566,13 @@ pub fn fill_record_from_tape_value(
     value: TapeValue,
     record: &mut ByteRecord,
     stack: &JSONTraversalStack,
+    serializer: &mut AmortizedSerializer,
 ) {
     record.clear();
 
     // TODO: we could work on the Tape itself without bothering with clunky TapeValue
-    traverse_tape_value_with_stack(value, stack, |v| match v.value_type() {
-        ValueType::Null => {
-            record.push_field(b"");
-        }
-        ValueType::Bool => {
-            record.push_field(if v.as_bool().unwrap() {
-                b"true"
-            } else {
-                b"false"
-            });
-        }
-        ValueType::String => {
-            record.push_field(v.as_str().unwrap().as_bytes());
-        }
-        ValueType::F64 => {
-            record.fmt_field(&v.as_f64().unwrap());
-        }
-        ValueType::I64 => {
-            record.fmt_field(&v.as_i64().unwrap());
-        }
-        ValueType::U64 => {
-            record.fmt_field(&v.as_u64().unwrap());
-        }
-        ValueType::Array | ValueType::Object => record
-            .write_field(|view| serde_json::to_writer(view, &SerializableTapeValue(v)).unwrap()),
-        _ => unreachable!(),
+    traverse_tape_value_with_stack(value, stack, |v| {
+        record.push_field(serializer.serialize_json_tape_value(&v));
     });
 }
 
@@ -648,6 +626,7 @@ pub struct JSONTabularizer<W: Write> {
     sample: Vec<Value>,
     flushed: bool,
     output_record: ByteRecord,
+    serializer: AmortizedSerializer,
     headers_override: Option<ByteRecord>,
     pub stack: JSONTraversalStack,
     reorder_keys: bool,
@@ -665,6 +644,7 @@ impl<W: Write> JSONTabularizer<W> {
             },
             flushed: true,
             output_record: ByteRecord::new(),
+            serializer: AmortizedSerializer::new(),
             headers_override: None,
             stack: JSONTraversalStack::new(),
             reorder_keys: false,
@@ -751,7 +731,12 @@ impl<W: Write> JSONTabularizer<W> {
     pub fn process_tape_no_sampling(&mut self, value: TapeValue) -> simd_csv::Result<()> {
         self.flush()?;
 
-        fill_record_from_tape_value(value, &mut self.output_record, &self.stack);
+        fill_record_from_tape_value(
+            value,
+            &mut self.output_record,
+            &self.stack,
+            &mut self.serializer,
+        );
         self.writer.write_byte_record(&self.output_record)?;
 
         Ok(())

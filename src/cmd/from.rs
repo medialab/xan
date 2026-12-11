@@ -415,6 +415,7 @@ impl Args {
                         let mut output = Vec::with_capacity(results.len());
                         let mut local_tape = Tape::null();
                         let mut local_buffers = Buffers::default();
+                        let mut serializer = AmortizedSerializer::new();
 
                         for result in results {
                             let mut line = result?;
@@ -433,7 +434,12 @@ impl Args {
 
                             let mut record = ByteRecord::new();
 
-                            fill_record_from_tape_value(nested, &mut record, &json_stack);
+                            fill_record_from_tape_value(
+                                nested,
+                                &mut record,
+                                &json_stack,
+                                &mut serializer,
+                            );
 
                             output.push(record);
                             local_tape = local_tape.reset();

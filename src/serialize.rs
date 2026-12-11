@@ -2,7 +2,12 @@ use std::fmt::Display;
 use std::io::Write;
 
 use parquet::record::Field;
+use simd_json::{
+    prelude::{TypedValue, ValueAsScalar, ValueType},
+    tape::Value as TapeValue,
+};
 
+use crate::json::SerializableTapeValue;
 use crate::moonblade::DynamicValue;
 
 #[derive(Default)]
@@ -89,6 +94,29 @@ impl AmortizedSerializer {
                 &self.scratch
             }
             _ => panic!("unsupported parquet value type!"),
+        }
+    }
+
+    pub fn serialize_json_tape_value<'s>(&'s mut self, value: &'s TapeValue) -> &'s [u8] {
+        match value.value_type() {
+            ValueType::Null => b"",
+            ValueType::Bool => {
+                if value.as_bool().unwrap() {
+                    b"true"
+                } else {
+                    b"false"
+                }
+            }
+            ValueType::String => value.as_str().unwrap().as_bytes(),
+            ValueType::F64 => self.float_buffer.format(value.as_f64().unwrap()).as_bytes(),
+            ValueType::I64 => self.int_buffer.format(value.as_i64().unwrap()).as_bytes(),
+            ValueType::U64 => self.int_buffer.format(value.as_u64().unwrap()).as_bytes(),
+            ValueType::Array | ValueType::Object => {
+                self.scratch.clear();
+                serde_json::to_writer(&mut self.scratch, &SerializableTapeValue(*value)).unwrap();
+                &self.scratch
+            }
+            _ => unreachable!(),
         }
     }
 }
