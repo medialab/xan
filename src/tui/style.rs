@@ -65,7 +65,6 @@ pub struct FrameTheme {
     pub separator_tee_up: char,
     pub separator_cross: char,
     pub hr_under_headers: bool,
-    pub striped: bool,
     pub style: Style,
 }
 
@@ -94,10 +93,7 @@ impl Default for FrameTheme {
             separator_tee_up: '╨',
             separator_cross: '╫',
             hr_under_headers: true,
-            striped: false,
             style: Style::new().fg(Color::DarkGray),
         }
     }
 }
-
-pub const STRIPED_ROW_STYLE: Style = Style::new().reversed();

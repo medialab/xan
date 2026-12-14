@@ -108,7 +108,6 @@ struct ViewTheme {
     box_chars: BoxCharsArray,
     hr_under_headers: bool,
     external_borders: bool,
-    striped: bool,
 }
 
 impl Default for ViewTheme {
@@ -119,7 +118,6 @@ impl Default for ViewTheme {
             box_chars: BOX_CHARS,
             hr_under_headers: true,
             external_borders: true,
-            striped: false,
         }
     }
 }
@@ -143,7 +141,6 @@ impl ViewTheme {
             box_chars: INVISIBLE_BOX_CHARS,
             hr_under_headers: false,
             external_borders: false,
-            ..Self::default()
         }
     }
 
@@ -159,17 +156,6 @@ impl ViewTheme {
             index_column_header: " ",
             external_borders: false,
             ..Self::default()
-        }
-    }
-
-    fn striped() -> Self {
-        Self {
-            padding: "",
-            index_column_header: " ",
-            box_chars: INVISIBLE_BOX_CHARS,
-            hr_under_headers: false,
-            external_borders: false,
-            striped: true,
         }
     }
 
@@ -265,7 +251,6 @@ impl ViewTheme {
             separator_tee_up: if invisible { self.cross_up() } else { '╨' },
             separator_cross: if invisible { self.cross_full() } else { '╫' },
             hr_under_headers: self.hr_under_headers,
-            striped: self.striped,
             style: intensity.tui_style(),
         }
     }
@@ -281,7 +266,6 @@ impl FromStr for ViewTheme {
             "compact" => Self::compact(),
             "rounded" => Self::rounded(),
             "slim" => Self::slim(),
-            "striped" => Self::striped(),
             _ => return Err(format!("unknown \"{s}\" theme!")),
         })
     }
@@ -327,7 +311,7 @@ view options:
     -s, --select <arg>          Select the columns to visualize. See 'xan select -h'
                                 for the full syntax.
     -t, --theme <name>          Theme for the table display, one of: \"table\", \"borderless\",
-                                \"compact\", \"rounded\", \"slim\" or \"striped\".
+                                \"compact\", \"rounded\", or \"slim\".
                                 [default: table]
     --name <name>               Name for the viewed table. Will default to the path of the file
                                 if any or \"<stdin>\" when viewing standard input.
@@ -980,62 +964,52 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             Ok(())
         };
 
-    let write_row = |out: &mut Box<dyn Write>,
-                     row: Vec<colored::ColoredString>,
-                     mut dimmed: bool|
-     -> Result<(), io::Error> {
-        if !theme.striped {
-            dimmed = false;
-        }
-
-        if theme.external_borders {
-            write!(
-                out,
-                "{}",
-                format!("{}{}", theme.vertical(), padding)
-                    .frame_intensity(args.flag_frame_intensity)
-            )?;
-        }
-
-        for (i, cell) in row.iter().enumerate() {
-            if i != 0 {
+    let write_row =
+        |out: &mut Box<dyn Write>, row: Vec<colored::ColoredString>| -> Result<(), io::Error> {
+            if theme.external_borders {
                 write!(
                     out,
                     "{}",
-                    format!("{}{}{}", padding, theme.vertical(), padding)
+                    format!("{}{}", theme.vertical(), padding)
                         .frame_intensity(args.flag_frame_intensity)
                 )?;
             }
 
-            if dimmed {
-                write!(out, "{}", cell.clone().reversed())?;
-            } else {
+            for (i, cell) in row.iter().enumerate() {
+                if i != 0 {
+                    write!(
+                        out,
+                        "{}",
+                        format!("{}{}{}", padding, theme.vertical(), padding)
+                            .frame_intensity(args.flag_frame_intensity)
+                    )?;
+                }
+
                 write!(out, "{cell}")?;
+
+                if !all_columns_shown && Some(i) == displayed_columns.split_point() {
+                    write!(
+                        out,
+                        "{}",
+                        format!("{}{}{}…", padding, theme.vertical(), padding)
+                            .frame_intensity(args.flag_frame_intensity),
+                    )?;
+                }
             }
 
-            if !all_columns_shown && Some(i) == displayed_columns.split_point() {
+            if theme.external_borders {
                 write!(
                     out,
                     "{}",
-                    format!("{}{}{}…", padding, theme.vertical(), padding)
-                        .frame_intensity(args.flag_frame_intensity),
+                    format!("{}{}", padding, theme.vertical())
+                        .frame_intensity(args.flag_frame_intensity)
                 )?;
             }
-        }
 
-        if theme.external_borders {
-            write!(
-                out,
-                "{}",
-                format!("{}{}", padding, theme.vertical())
-                    .frame_intensity(args.flag_frame_intensity)
-            )?;
-        }
+            writeln!(out)?;
 
-        writeln!(out)?;
-
-        Ok(())
-    };
+            Ok(())
+        };
 
     let write_headers = |out: &mut Box<dyn Write>, above: bool| -> Result<(), io::Error> {
         if above || theme.hr_under_headers {
@@ -1070,7 +1044,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             })
             .collect();
 
-        write_row(out, headers_row, false)?;
+        write_row(out, headers_row)?;
 
         if !above || theme.hr_under_headers {
             write_horizontal_ruler(
@@ -1104,9 +1078,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     let mut last_group: Option<StringRecord> = None;
-    let mut record_i: usize = 0;
 
-    for (record, types) in records.iter() {
+    for (record_i, (record, types)) in records.iter().enumerate() {
         let (need_to_draw_hr, need_to_erase_sel) = if let Some(groupby_sel) = &groupby_sel_opt {
             let current_key = groupby_sel.select(record).collect::<StringRecord>();
 
@@ -1175,8 +1148,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             })
             .collect();
 
-        write_row(&mut output, row, record_i % 2 == 0)?;
-        record_i += 1;
+        write_row(&mut output, row)?;
     }
 
     if !all_records_buffered {
@@ -1193,7 +1165,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             })
             .collect();
 
-        write_row(&mut output, row, record_i % 2 == 0)?;
+        write_row(&mut output, row)?;
     }
 
     if need_to_repeat_headers {

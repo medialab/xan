@@ -41,10 +41,11 @@ view options:
     -s, --select <arg>          Select the columns to visualize. See 'xan select -h'
                                 for the full syntax.
     -t, --theme <name>          Theme for the table display, one of: "table", "borderless",
-                                "compact", "rounded", "slim" or "striped".
+                                "compact", "rounded", or "slim".
                                 [default: table]
     --name <name>               Name for the viewed table. Will default to the path of the file
                                 if any or "<stdin>" when viewing standard input.
+    --tui                       Display result in a terminal user interface.
     -p, --pager                 Automatically use the "less" command to page the results.
                                 Ignored when stdout is not a terminal, e.g. when piping
                                 or redirecting to a file. This flag does not work on windows!

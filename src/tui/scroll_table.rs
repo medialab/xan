@@ -10,7 +10,7 @@ use simd_csv::StringRecord;
 
 use crate::cmd::view::DisplayedColumn;
 use crate::tui::{
-    BasicTableStyle, FrameTheme, STRIPED_ROW_STYLE, ScrollTableStyle,
+    BasicTableStyle, FrameTheme, ScrollTableStyle,
     scroll_view::{ScrollView, ScrollViewState, ScrollbarVisibility},
 };
 use crate::utils::{ColorOrStyles, DataType};
@@ -498,18 +498,13 @@ impl ScrollTable {
         let mut body =
             ScrollView::new(self.body_size).scrollbars_visibility(ScrollbarVisibility::Automatic);
 
-        let body_table = table_from_parts(
-            &self.rows,
-            &self.cols,
-            &self.style.table,
-            &scrollable_cols,
-            self.frame.striped,
-        )
-        .column_spacing(self.col_spacing() as u16)
-        .highlight_symbol(left_padding.as_str())
-        .highlight_spacing(HighlightSpacing::Always)
-        .column_highlight_style(self.style.body_col_highlight)
-        .cell_highlight_style(self.style.body_cell_highlight);
+        let body_table =
+            table_from_parts(&self.rows, &self.cols, &self.style.table, &scrollable_cols)
+                .column_spacing(self.col_spacing() as u16)
+                .highlight_symbol(left_padding.as_str())
+                .highlight_spacing(HighlightSpacing::Always)
+                .column_highlight_style(self.style.body_col_highlight)
+                .cell_highlight_style(self.style.body_cell_highlight);
 
         body.render_stateful_widget(body_table, body.area(), &mut self.table_state);
         let body_inner = body.area();
@@ -612,15 +607,9 @@ fn table_from_parts<'a>(
     cols: &[DisplayedColumn],
     style: &BasicTableStyle,
     scrollable_cols: &[usize],
-    striped: bool,
 ) -> Table<'a> {
-    let rows = rows.iter().enumerate().map(|(i, (record, data_types))| {
-        let row = row_of(record, Some(data_types), scrollable_cols, style.body_text);
-        if striped && i % 2 == 0 {
-            row.style(STRIPED_ROW_STYLE)
-        } else {
-            row
-        }
+    let rows = rows.iter().map(|(record, data_types)| {
+        row_of(record, Some(data_types), scrollable_cols, style.body_text)
     });
     Table::new(
         rows,
@@ -905,15 +894,9 @@ pub fn draw_frozen(
     let mut left_column =
         ScrollView::new(Size::new(table.frozen_step() as u16, table.n_rows() as u16))
             .scrollbars_visibility(ScrollbarVisibility::Never);
-    let frozen_table = table_from_parts(
-        &table.rows,
-        &table.cols,
-        &table.style.frozen,
-        &[frozen],
-        table.frame.striped,
-    )
-    .highlight_symbol(left_padding.as_str())
-    .highlight_spacing(HighlightSpacing::Always);
+    let frozen_table = table_from_parts(&table.rows, &table.cols, &table.style.frozen, &[frozen])
+        .highlight_symbol(left_padding.as_str())
+        .highlight_spacing(HighlightSpacing::Always);
 
     let mut frozen_row_state = TableState::new().with_selected(table.table_state.selected());
     left_column.render_stateful_widget(frozen_table, left_column.area(), &mut frozen_row_state);

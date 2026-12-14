@@ -23,6 +23,7 @@ The **laminated** update.
 * `xan scrape -F/--foreach` becomes `-S/--foreach-selector`.
 * Moonblade `//` becomes infix `idiv` and `//` can now be used as well as `#` to write comments.
 * Renaming moonblade `isfile` function to `is_file`.
+* Dropping `xan view --theme striped`.
 
 *Features*
 
