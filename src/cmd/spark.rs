@@ -1381,8 +1381,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             Err("-S/--small-multiples cannot be less than 2!")?;
         }
 
-        cols -= n - 1;
-        cols /= n;
+        cols = cols.saturating_sub(n - 1) / n;
     }
 
     let mut cols_for_sparkline = cols;
@@ -1402,6 +1401,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     let max_bins = cols_for_sparkline / sparkline_width;
+
+    if max_bins == 0 {
+        Err(format!(
+            "not enough cols to draw a sparkline: -W/--width is {sparkline_width} but only {cols_for_sparkline} cols are available for each series. Try a smaller -W/--width, fewer -S/--small-multiples or more --cols."
+        ))?;
+    }
 
     // Recasting as distribution
     let distribution_infos_opt = if args.flag_dist {

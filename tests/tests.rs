@@ -51,6 +51,7 @@ mod test_separate;
 mod test_shuffle;
 mod test_slice;
 mod test_sort;
+mod test_spark;
 mod test_split;
 mod test_stats;
 mod test_to;
