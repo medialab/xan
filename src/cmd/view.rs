@@ -61,7 +61,10 @@ impl FrameIntensity {
         match self {
             FrameIntensity::Low => base.fg(Color::DarkGray).add_modifier(Modifier::DIM),
             FrameIntensity::Medium => base.fg(Color::DarkGray),
-            FrameIntensity::High => base.fg(Color::Reset).bg(Color::Reset).add_modifier(Modifier::DIM),
+            FrameIntensity::High => base
+                .fg(Color::Reset)
+                .bg(Color::Reset)
+                .add_modifier(Modifier::DIM),
         }
     }
 }
@@ -254,7 +257,11 @@ impl ViewTheme {
             } else {
                 BorderType::Double
             },
-            separator_tee_down: if invisible { self.cross_bottom() } else { '╥' },
+            separator_tee_down: if invisible {
+                self.cross_bottom()
+            } else {
+                '╥'
+            },
             separator_tee_up: if invisible { self.cross_up() } else { '╨' },
             separator_cross: if invisible { self.cross_full() } else { '╫' },
             hr_under_headers: self.hr_under_headers,
@@ -857,7 +864,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     if args.flag_tui {
         let mut terminal = ratatui::init();
-        // let theme = theme_by_name("dracula");
+
         let result = ViewApp::new(
             name.to_string(),
             headers,
@@ -867,11 +874,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             args.flag_hide_headers,
             args.flag_hide_index,
             theme.tui_frame(args.flag_frame_intensity),
-            None,
         )
         .run(&mut terminal);
+
         ratatui::restore();
-        return Ok(result?);
+
+        return result;
     }
 
     let write_info = |out: &mut Box<dyn Write>| -> Result<(), io::Error> {

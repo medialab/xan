@@ -1,20 +1,20 @@
 use std::time::Duration;
 
-use simd_csv::StringRecord;
 use ratatui::{
-    Frame,
+    DefaultTerminal, Frame,
+    crossterm::event::{self, Event, KeyCode, KeyEventKind},
     layout::{Constraint, Layout},
-    text::{Line, Span},
     style::Style,
-    crossterm::event::{self, Event, KeyEventKind, KeyCode},
-    DefaultTerminal,
+    text::{Line, Span},
 };
+use simd_csv::StringRecord;
 
 use crate::CliResult;
 use crate::cmd::view::DisplayedColumn;
+use crate::tui::{
+    CLASSIC_VIEWSTYLE, FrameTheme, scroll_table, scroll_table::ScrollTable, view_infos::ViewInfo,
+};
 use crate::utils::DataType;
-use crate::tui::{FrameTheme, ViewStyle, CLASSIC_VIEWSTYLE, view_infos::ViewInfo, scroll_table, scroll_table::ScrollTable};
-
 
 #[derive(Debug)]
 pub struct ViewApp {
@@ -27,26 +27,50 @@ pub struct ViewApp {
 }
 
 impl ViewApp {
-    pub fn new(name: String, headers: StringRecord,
-        mut rows: Vec<(StringRecord, Vec<DataType>)>, cols: Vec<DisplayedColumn>,
-        all_records: bool, hide_headers: bool, hide_index: bool,
-        frame: FrameTheme, style: Option<&'static ViewStyle>) -> Self {
-        let first_row = &rows.get(0);
-        if let Some(row) = first_row {
+    pub fn new(
+        name: String,
+        headers: StringRecord,
+        mut rows: Vec<(StringRecord, Vec<DataType>)>,
+        cols: Vec<DisplayedColumn>,
+        all_records: bool,
+        hide_headers: bool,
+        hide_index: bool,
+        frame: FrameTheme,
+    ) -> Self {
+        if let Some(row) = rows.first() {
             if !all_records {
                 let n_cols = row.1.len();
-                rows.push((StringRecord::from_iter(vec!["…"; n_cols]), vec![DataType::Nullish; n_cols]));
+                rows.push((
+                    StringRecord::from_iter(vec!["…"; n_cols]),
+                    vec![DataType::Nullish; n_cols],
+                ));
             }
         }
-        let viewstyle = style.unwrap_or(&CLASSIC_VIEWSTYLE);
-        let scroll_table = ScrollTable::new(headers, rows, cols, &viewstyle.scroll_table, frame, hide_headers, all_records);
-        Self { name, scroll_table, show_info: false, all_records, hide_index, quit: false }
+        let viewstyle = &CLASSIC_VIEWSTYLE;
+        let scroll_table = ScrollTable::new(
+            headers,
+            rows,
+            cols,
+            &viewstyle.scroll_table,
+            frame,
+            hide_headers,
+            all_records,
+        );
+        Self {
+            name,
+            scroll_table,
+            show_info: false,
+            all_records,
+            hide_index,
+            quit: false,
+        }
     }
 
     pub fn n_rows(&self) -> usize {
         if self.all_records {
             self.scroll_table.n_rows()
-        } else { // last row = "..."
+        } else {
+            // last row = "..."
             self.scroll_table.n_rows() - 1
         }
     }
@@ -61,7 +85,7 @@ impl ViewApp {
             Span::styled(self.n_cols().to_string(), Style::new().cyan()),
             Span::raw(" cols from "),
             Span::styled(self.n_rows().to_string(), Style::new().cyan()),
-            Span::raw(format!("{} rows of ", limited_txt)),
+            Span::raw(format!("{limited_txt} rows of ")),
             Span::styled(&self.name, Style::new().dim()),
         ])
     }
@@ -120,7 +144,6 @@ impl ViewApp {
             KeyCode::Right => self.scroll_table.select_next_col(),
             KeyCode::Left => self.scroll_table.select_previous_col(),
 
-
             KeyCode::Char('l') => self.scroll_table.scroll_right(),
             KeyCode::Char('h') => self.scroll_table.scroll_left(),
 
@@ -137,11 +160,14 @@ impl ViewApp {
     }
 
     pub fn draw(&mut self, frame: &mut Frame) {
+        let [title, main, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(3),
+            Constraint::Length(1),
+        ])
+        .areas(frame.area());
 
-        let [title, main, footer] =
-            Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1)]).areas(frame.area());
-
-        frame.render_widget(self.title(),title);
+        frame.render_widget(self.title(), title);
 
         let mut table_size = self.scroll_table.total_size();
         // when the table does not fit horizontally, the horizontal scrollbar
@@ -166,7 +192,7 @@ impl ViewApp {
         };
 
         if self.show_info {
-            view.draw_info(frame, &self);
+            view.draw_info(frame, self);
         }
     }
 
@@ -178,7 +204,9 @@ impl ViewApp {
         if self.is_empty() {
             return None;
         }
-        self.scroll_table.selected_row().filter(|&x| x < self.n_rows())
+        self.scroll_table
+            .selected_row()
+            .filter(|&x| x < self.n_rows())
     }
 
     pub fn selected_column(&self) -> Option<usize> {
@@ -186,7 +214,9 @@ impl ViewApp {
             return None;
         }
         if !self.hide_index {
-            Some(self.scroll_table.selected_col()).filter(|&x| x > 0).and_then(|x: usize| Some(x - 1))
+            Some(self.scroll_table.selected_col())
+                .filter(|&x| x > 0)
+                .map(|x| x - 1)
         } else {
             Some(self.scroll_table.selected_col())
         }

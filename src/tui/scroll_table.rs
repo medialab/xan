@@ -142,22 +142,16 @@ impl ScrollTable {
         let borders = if self.frame.external_borders { 2 } else { 0 };
 
         // frozen column + body + 1 (scrollbar / right edge)
-        let width = self.get_frozen_space() as usize
-            + self.body_size.width as usize
-            + 1
-            + borders;
+        let width = self.get_frozen_space() as usize + self.body_size.width as usize + 1 + borders;
 
-        let height = self.header_height() as usize
-            + self.hr_height() as usize
-            + self.n_rows()
-            + borders;
+        let height =
+            self.header_height() as usize + self.hr_height() as usize + self.n_rows() + borders;
 
         Size::new(
             width.min(u16::MAX as usize) as u16,
             height.min(u16::MAX as usize) as u16,
         )
     }
-
 
     fn set_viewport(&mut self, area: Rect) {
         self.viewport.width = area.width.saturating_sub(1);
@@ -256,7 +250,8 @@ impl ScrollTable {
     // ---------------------------------------------------------------------------------
 
     pub fn next_col_idx(&self, off_x: u16) -> usize {
-        self.cum_sum.partition_point(|&start| start <= off_x as usize)
+        self.cum_sum
+            .partition_point(|&start| start <= off_x as usize)
     }
 
     pub fn last_col_view(&self, off_x: u16, view_w: u16) -> usize {
@@ -407,7 +402,7 @@ impl ScrollTable {
 
     pub fn scroll_page_down(&mut self) {
         let diff = (self.last_row() - self.table_state.selected().unwrap()) as u16;
-        if  diff < self.viewport.height {
+        if diff < self.viewport.height {
             self.table_state.scroll_down_by(diff);
         } else {
             self.table_state.scroll_down_by(self.viewport.height);
@@ -677,7 +672,16 @@ pub fn draw(frame: &mut Frame, table: &mut ScrollTable, outer: Rect) {
     }
 
     draw_junctions(frame.buffer_mut(), table, outer, left, right, off.x, edges);
-    draw_table_edges(frame.buffer_mut(), table, outer, left, right, body_area, off.x, edges);
+    draw_table_edges(
+        frame.buffer_mut(),
+        table,
+        outer,
+        left,
+        right,
+        body_area,
+        off.x,
+        edges,
+    );
 }
 
 /// Edges closing the table on the right (x) and at the bottom (y) when it
@@ -844,7 +848,12 @@ fn draw_junctions(
         // frozen separator spans the whole height
         if let Some(x) = separator_x {
             set_symbol_at(buf, x, outer.top(), table.frame.separator_tee_down);
-            set_symbol_at(buf, x, outer.bottom().saturating_sub(1), table.frame.separator_tee_up);
+            set_symbol_at(
+                buf,
+                x,
+                outer.bottom().saturating_sub(1),
+                table.frame.separator_tee_up,
+            );
         }
 
         if let Some(y) = ruler_y {
@@ -863,7 +872,12 @@ fn draw_junctions(
                 }
             }
             if edges.x.is_none() {
-                set_symbol_at(buf, outer.right().saturating_sub(1), y, table.frame.tee_left);
+                set_symbol_at(
+                    buf,
+                    outer.right().saturating_sub(1),
+                    y,
+                    table.frame.tee_left,
+                );
             }
         }
     }
