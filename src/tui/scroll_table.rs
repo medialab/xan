@@ -702,11 +702,7 @@ struct TableEdges {
 fn horizontal_scrollbars_visible(content: Size, area: Rect) -> bool {
     let h_space = area.width as i32 - content.width as i32;
 
-    match h_space.signum() {
-        0 | 1 => false,
-        -1 => true,
-        _ => true,
-    }
+    h_space.signum() == -1
 }
 
 fn table_edges(table: &ScrollTable, right: Rect, body_area: Rect, off: Position) -> TableEdges {
@@ -738,6 +734,7 @@ fn table_edges(table: &ScrollTable, right: Rect, body_area: Rect, off: Position)
     TableEdges { x, y, hscroll }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_table_edges(
     buf: &mut Buffer,
     table: &ScrollTable,

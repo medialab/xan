@@ -27,6 +27,7 @@ pub struct ViewApp {
 }
 
 impl ViewApp {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         name: String,
         headers: StringRecord,
@@ -145,7 +146,7 @@ impl ViewApp {
         Ok(())
     }
 
-    pub fn handle_key(&mut self, key: KeyEvent) {
+    fn handle_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => self.quit = true,
@@ -173,7 +174,7 @@ impl ViewApp {
         }
     }
 
-    pub fn draw(&mut self, frame: &mut Frame) {
+    fn draw(&mut self, frame: &mut Frame) {
         let [title, main, footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(3),
@@ -199,13 +200,13 @@ impl ViewApp {
 
         frame.render_widget(self.footer(), footer);
 
-        let view = ViewInfo {
-            canvas: self.scroll_table.body_size(),
-            viewport: self.scroll_table.viewport(),
-            offset: self.scroll_table.offset(),
-        };
-
         if self.show_info {
+            let view = ViewInfo {
+                canvas: self.scroll_table.body_size(),
+                viewport: self.scroll_table.viewport(),
+                offset: self.scroll_table.offset(),
+            };
+
             view.draw_info(frame, self);
         }
     }
