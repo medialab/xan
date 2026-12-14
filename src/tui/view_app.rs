@@ -11,9 +11,7 @@ use simd_csv::StringRecord;
 
 use crate::CliResult;
 use crate::cmd::view::DisplayedColumn;
-use crate::tui::{
-    CLASSIC_VIEWSTYLE, FrameTheme, scroll_table, scroll_table::ScrollTable, view_infos::ViewInfo,
-};
+use crate::tui::{CLASSIC_VIEWSTYLE, FrameTheme, scroll_table::ScrollTable, view_infos::ViewInfo};
 use crate::utils::DataType;
 
 #[derive(Debug)]
@@ -196,7 +194,7 @@ impl ViewApp {
         let [table, _] =
             Layout::vertical([Constraint::Max(table_size.height), Constraint::Min(0)]).areas(table);
 
-        scroll_table::draw(frame, &mut self.scroll_table, table);
+        self.scroll_table.draw(frame, table);
 
         frame.render_widget(self.footer(), footer);
 
