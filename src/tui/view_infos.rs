@@ -151,8 +151,8 @@ impl ViewInfo {
     pub fn draw_info(&self, frame: &mut Frame, app: &ViewApp) {
         let lines = self.get_all_infos(app);
 
-        let title = " Infos · i pour fermer ";
-        // largeur du contenu + bordures (2) + padding horizontal (2)
+        let title = " Infos · i to close ";
+
         let content_width = lines
             .iter()
             .map(Line::width)

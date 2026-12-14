@@ -92,12 +92,10 @@ impl ViewApp {
 
     fn footer(&self) -> Line<'static> {
         let commands = [
-            ("Arrows", "scroll"),
-            ("f", "freeze"),
-            ("i", "infos"),
+            ("↑ ↓ ← →", "scroll"),
             ("q", "quit"),
-            ("Home/end", "top/end"),
-            ("Tab/BackTab", "next/previous column"),
+            ("f", "sticky col"),
+            ("i", "infos"),
         ];
 
         Line::default().spans(
