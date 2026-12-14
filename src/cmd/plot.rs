@@ -1311,7 +1311,7 @@ fn patch_buffer(
                     if cell.symbol() == " " {
                         cell.reset();
                         cell.set_symbol("─");
-                        cell.set_style(Style::new().dim());
+                        cell.set_style(Style::new().dim().fg(Color::DarkGray));
                     }
                 }
             }
@@ -1364,12 +1364,12 @@ fn patch_buffer(
                 if cell.symbol() == " " {
                     cell.reset();
                     cell.set_symbol("│");
-                    cell.set_style(Style::new().dim());
+                    cell.set_style(Style::new().dim().fg(Color::DarkGray));
                 }
 
                 if cell.symbol() == "─" {
                     cell.set_symbol("┼");
-                    cell.set_style(Style::new().dim());
+                    cell.set_style(Style::new().dim().fg(Color::DarkGray));
                 }
             }
         }

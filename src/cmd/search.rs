@@ -7,7 +7,7 @@ use std::str::{Utf8Error, from_utf8};
 use std::sync::Arc;
 
 use aho_corasick::AhoCorasick;
-use bstr::{ByteSlice, ByteVec};
+use bstr::ByteSlice;
 use levenshtein_automata::{Distance as LevenshteinDistance, LevenshteinAutomatonBuilder};
 use pariter::IteratorExt;
 use regex::bytes::{Captures, Regex, RegexBuilder};
@@ -18,6 +18,7 @@ use crate::CliError;
 use crate::CliResult;
 use crate::collections::{ContextBuffer, HashMap, IndexMap, new_index_map};
 use crate::config::{Config, Delimiter};
+use crate::serde::IteratorSerializer;
 use crate::urls::{LRUStems, LRUTrieMap, TaggedUrl};
 use crate::utils;
 
@@ -976,13 +977,13 @@ multiple patterns options:
                                  the -k/--keep-unmatched flag is used. You might want to use it with --overlapping
                                  sometimes when your patterns are themselves overlapping or you might
                                  be surprised by the tallies.
-    -U, --unique-matches <name>  When used with --patterns, will add a column containing a list of
-                                 unique matched patterns for each row, separated by the --sep character.
+    -U, --unique-matches <name>  When used with --patterns, will add a column containing the list of
+                                 distinct matched patterns for each row. By default the list will be
+                                 serialized as JSON, or joined by a separator you can provide to the --sep flag.
                                  Will not include rows that have no matches in the output unless
                                  the -k/--keep-unmatched flag is used. Patterns can also be given a name through
                                  the --name-column flag.
     --sep <char>                 Character to use to join pattern matches when using -U/--unique-matches.
-                                 [default: |]
     --patterns <path>            Path to a text file (use \"-\" for stdin), containing multiple
                                  patterns, one per line, to search at once.
     --pattern-column <name>      When given a column name, --patterns file will be considered a CSV
@@ -1033,7 +1034,7 @@ struct Args {
     flag_limit: Option<NonZeroUsize>,
     flag_breakdown: bool,
     flag_unique_matches: Option<String>,
-    flag_sep: String,
+    flag_sep: Option<String>,
     flag_keep_unmatched: bool,
     flag_patterns: Option<String>,
     flag_pattern_column: Option<Selector>,
@@ -1618,23 +1619,36 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                             record_to_write_opt.replace(record);
                         }
                     } else {
-                        let mut matches_field: Vec<u8> = vec![];
+                        record.write_field(|mut bytes| {
+                            let match_names = matches.iter().copied().map(|m| {
+                                if let Some(names) = &associated {
+                                    &names[m]
+                                } else if let Some(p) = &patterns {
+                                    p[m].as_bytes()
+                                } else {
+                                    args.arg_pattern.as_ref().unwrap().as_bytes()
+                                }
+                            });
 
-                        for (i, m) in matches.iter().copied().enumerate() {
-                            if let Some(names) = &associated {
-                                matches_field.push_str(&names[m]);
-                            } else if let Some(p) = &patterns {
-                                matches_field.push_str(&p[m]);
+                            if let Some(sep) = &args.flag_sep {
+                                for (i, m) in match_names.enumerate() {
+                                    if i > 0 {
+                                        bytes.extend_from_slice(sep.as_bytes());
+                                    }
+
+                                    bytes.extend_from_slice(m);
+                                }
                             } else {
-                                matches_field.push_str(args.arg_pattern.as_ref().unwrap());
+                                serde_json::to_writer(
+                                    bytes,
+                                    &IteratorSerializer::new(
+                                        match_names.map(|name| from_utf8(name).unwrap()),
+                                    ),
+                                )
+                                .unwrap()
                             }
+                        });
 
-                            if i < matches.len() - 1 {
-                                matches_field.push_str(&args.flag_sep);
-                            }
-                        }
-
-                        record.push_field(&matches_field);
                         record_to_write_opt.replace(record);
                     }
                 }
@@ -1795,23 +1809,36 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     wtr.write_byte_record(&record)?;
                 }
             } else {
-                let mut matches_field: Vec<u8> = vec![];
+                record.write_field(|mut bytes| {
+                    let match_names = matches.iter().copied().map(|m| {
+                        if let Some(names) = &associated {
+                            &names[m]
+                        } else if let Some(p) = &patterns {
+                            p[m].as_bytes()
+                        } else {
+                            args.arg_pattern.as_ref().unwrap().as_bytes()
+                        }
+                    });
 
-                for (i, m) in matches.iter().copied().enumerate() {
-                    if let Some(names) = &associated {
-                        matches_field.push_str(&names[m]);
-                    } else if let Some(p) = &patterns {
-                        matches_field.push_str(&p[m]);
+                    if let Some(sep) = &args.flag_sep {
+                        for (i, m) in match_names.enumerate() {
+                            if i > 0 {
+                                bytes.extend_from_slice(sep.as_bytes());
+                            }
+
+                            bytes.extend_from_slice(m);
+                        }
                     } else {
-                        matches_field.push_str(args.arg_pattern.as_ref().unwrap());
+                        serde_json::to_writer(
+                            bytes,
+                            &IteratorSerializer::new(
+                                match_names.map(|name| from_utf8(name).unwrap()),
+                            ),
+                        )
+                        .unwrap()
                     }
+                });
 
-                    if i < matches.len() - 1 {
-                        matches_field.push_str(&args.flag_sep);
-                    }
-                }
-
-                record.push_field(&matches_field);
                 wtr.write_byte_record(&record)?;
             }
         }

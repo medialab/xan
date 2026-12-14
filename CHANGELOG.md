@@ -17,6 +17,7 @@ The **laminated** update.
 * `xan search -R/--replace & --replacement-column` now only emit rows with matches unless `-k/--keep-unmatched` is given.
 * `xan explode -e` no longer flatmaps by default and expects an optional list of values instead.
 * `argtop`, `distinct_values`, `most_common`, `most_common_counts`, `top` & `values` aggregation functions no longer join values by `|` and instead serialize to JSON.
+* `xan search -U` now returns the list serialized as JSON by default.
 * `xan scrape -k/--keep` becomes a combination of `-s/--select` & `-k/--keep-doc`.
 * Better integration of value post-processing in `xan scrape -e` DSL.
 * `xan scrape -F/--foreach` becomes `-S/--foreach-selector`.
@@ -51,6 +52,7 @@ The **laminated** update.
 * Adding `xan c` alias for `xan count`.
 * Adding `xan view --diff`.
 * Adding the `-f/--evaluate-file` flag to `xan agg`, `xan groupby` & `xan parallel (agg|groupby)`.
+* Adding `xan select --raw` & `xan drop --raw`.
 
 *Fixes*
 
@@ -93,6 +95,7 @@ The **laminated** update.
 
 * `xan headers` will now also report common headers when file diverge.
 * Friendlier consistent group ordering across commands.
+* Lighter grid for `xan plot -G`.
 
 ## 0.61.0
 

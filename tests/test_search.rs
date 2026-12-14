@@ -1236,8 +1236,8 @@ fn search_patterns_unique_matches() {
     let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
     let expected = vec![
         svec!["text", "matches"],
-        svec!["le chien mange le fromage", "le"],
-        svec!["le chien mange la souris", "la|le"],
+        svec!["le chien mange le fromage", "[\"le\"]"],
+        svec!["le chien mange la souris", "[\"la\",\"le\"]"],
     ];
     assert_eq!(got, expected);
 
@@ -1252,8 +1252,8 @@ fn search_patterns_unique_matches() {
     let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
     let expected = vec![
         svec!["text", "matches"],
-        svec!["le chien mange le fromage", "LE"],
-        svec!["le chien mange la souris", "LA|LE"],
+        svec!["le chien mange le fromage", "[\"LE\"]"],
+        svec!["le chien mange la souris", "[\"LA\",\"LE\"]"],
     ];
     assert_eq!(got, expected);
 
@@ -1279,6 +1279,7 @@ fn search_patterns_unique_matches() {
         .args(["--pattern-column", "article"])
         .args(["-U", "matches"])
         .arg("-k")
+        .args(["--sep", "|"])
         .arg("data.csv");
 
     let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
