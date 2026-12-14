@@ -4,7 +4,7 @@ use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event, KeyCode, KeyEventKind},
     layout::{Constraint, Layout},
-    style::Style,
+    style::Stylize,
     text::{Line, Span},
 };
 use simd_csv::StringRecord;
@@ -81,31 +81,45 @@ impl ViewApp {
 
     fn title(&self) -> Line<'_> {
         let limited_txt = if !self.all_records { " first" } else { "" };
-        Line::from(vec![
-            Span::styled(self.n_cols().to_string(), Style::new().cyan()),
-            Span::raw(" cols from "),
-            Span::styled(self.n_rows().to_string(), Style::new().cyan()),
-            Span::raw(format!("{limited_txt} rows of ")),
-            Span::styled(&self.name, Style::new().dim()),
+
+        Line::default().spans([
+            "Displaying ".into(),
+            self.n_cols().to_string().cyan(),
+            " cols from ".into(),
+            self.n_rows().to_string().cyan(),
+            format!("{limited_txt} rows of ").into(),
+            self.name.as_str().dim(),
         ])
     }
 
     fn footer(&self) -> Line<'static> {
-        Line::from(vec![
-            Span::raw(" "),
-            Span::styled("Arrows", Style::new().bold().yellow()),
-            Span::raw(" scroll "),
-            Span::styled("f", Style::new().bold().yellow()),
-            Span::raw(" freeze "),
-            Span::styled("i", Style::new().bold().yellow()),
-            Span::raw(" infos "),
-            Span::styled("q", Style::new().bold().yellow()),
-            Span::raw(" quit "),
-            Span::styled("Home/End", Style::new().bold().yellow()),
-            Span::raw(" top/end "),
-            Span::styled("Tab/BackTab", Style::new().bold().yellow()),
-            Span::raw(" next/previous column "),
-        ])
+        let commands = [
+            ("Arrows", "scroll"),
+            ("f", "freeze"),
+            ("i", "infos"),
+            ("q", "quit"),
+            ("Home/end", "top/end"),
+            ("Tab/BackTab", "next/previous column"),
+        ];
+
+        Line::default().spans(
+            commands
+                .into_iter()
+                .enumerate()
+                .flat_map(|(i, (key, desc))| {
+                    [
+                        if i == 0 {
+                            Span::raw("")
+                        } else {
+                            Span::raw(" ")
+                        },
+                        key.bold().yellow(),
+                        Span::raw(" "),
+                        Span::raw(desc),
+                    ]
+                })
+                .collect::<Vec<_>>(),
+        )
     }
 
     pub fn run(mut self, terminal: &mut DefaultTerminal) -> CliResult<()> {
