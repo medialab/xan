@@ -197,10 +197,6 @@ impl ScrollTable {
             .unwrap_or(0)
     }
 
-    fn next_row_idx(&self, off_y: u16) -> usize {
-        off_y as usize
-    }
-
     fn n_rows_view(&self) -> u16 {
         (self.viewport.height.saturating_sub(1)) / 4 - 2
     }
@@ -375,8 +371,8 @@ impl ScrollTable {
     pub fn select_previous_row(&mut self) {
         // safe: usize cannot be negative
         let selected = self.table_state.selected().unwrap();
-        let off_y = self.scroll_state.offset().y;
-        if self.next_row_idx(off_y) + 1 > selected {
+        let off_y = self.scroll_state.offset().y as usize;
+        if off_y + 1 > selected {
             self.scroll_state.scroll_up();
         }
         self.table_state.scroll_up_by(1);
