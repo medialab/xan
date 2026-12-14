@@ -3400,17 +3400,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tui-scrollview"
-version = "0.6.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "997f1ad8c98f3c1928bdf05a288d5ea5557b4261ea7c4c86fbf273f79b584da8"
-dependencies = [
- "indoc",
- "ratatui-core",
- "ratatui-widgets",
-]
-
-[[package]]
 name = "twox-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3907,6 +3896,7 @@ dependencies = [
  "rand_chacha",
  "rand_seeder",
  "ratatui",
+ "ratatui-widgets",
  "rayon",
  "regex",
  "regex-automata",
@@ -3927,7 +3917,6 @@ dependencies = [
  "toml",
  "topk",
  "transient-btree-index",
- "tui-scrollview",
  "unicode-segmentation",
  "unicode-width 0.2.3",
  "unidecode",

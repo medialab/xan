@@ -1,7 +1,3 @@
-use crate::cmd::view::DisplayedColumn;
-use crate::tui::{BasicTableStyle, FrameTheme, STRIPED_ROW_STYLE, ScrollTableStyle};
-use crate::utils::{ColorOrStyles, DataType};
-
 use colored::{Color as DataColor, Styles};
 use ratatui::{
     Frame,
@@ -11,7 +7,13 @@ use ratatui::{
     widgets::{Block, Borders, Cell, HighlightSpacing, Row, Table, TableState},
 };
 use simd_csv::StringRecord;
-use tui_scrollview::{ScrollView, ScrollViewState, ScrollbarVisibility};
+
+use crate::cmd::view::DisplayedColumn;
+use crate::tui::{
+    BasicTableStyle, FrameTheme, STRIPED_ROW_STYLE, ScrollTableStyle,
+    scroll_view::{ScrollView, ScrollViewState, ScrollbarVisibility},
+};
+use crate::utils::{ColorOrStyles, DataType};
 
 #[derive(Debug)]
 pub struct ScrollTable {
