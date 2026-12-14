@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use ratatui::{
     DefaultTerminal, Frame,
-    crossterm::event::{self, Event, KeyCode, KeyEventKind},
+    crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     layout::{Constraint, Layout},
     style::Stylize,
     text::{Line, Span},
@@ -37,25 +37,26 @@ impl ViewApp {
         hide_index: bool,
         frame: FrameTheme,
     ) -> Self {
-        if let Some(row) = rows.first() {
-            if !all_records {
-                let n_cols = row.1.len();
-                rows.push((
-                    StringRecord::from_iter(vec!["…"; n_cols]),
-                    vec![DataType::Nullish; n_cols],
-                ));
-            }
+        if let Some(row) = rows.first()
+            && !all_records
+        {
+            let n_cols = row.1.len();
+            rows.push((
+                StringRecord::from_iter(vec!["…"; n_cols]),
+                vec![DataType::Nullish; n_cols],
+            ));
         }
-        let viewstyle = &CLASSIC_VIEWSTYLE;
+
         let scroll_table = ScrollTable::new(
             headers,
             rows,
             cols,
-            &viewstyle.scroll_table,
+            &CLASSIC_VIEWSTYLE.scroll_table,
             frame,
             hide_headers,
             all_records,
         );
+
         Self {
             name,
             scroll_table,
@@ -80,14 +81,12 @@ impl ViewApp {
     }
 
     fn title(&self) -> Line<'_> {
-        let limited_txt = if !self.all_records { " first" } else { "" };
-
         Line::default().spans([
             "Displaying ".into(),
             self.n_cols().to_string().cyan(),
             " cols from ".into(),
             self.n_rows().to_string().cyan(),
-            format!("{limited_txt} rows of ").into(),
+            format!("{} rows of ", if !self.all_records { " first" } else { "" }).into(),
             self.name.as_str().dim(),
         ])
     }
@@ -133,11 +132,11 @@ impl ViewApp {
                 if let Event::Key(key) = event::read()? {
                     #[cfg(not(windows))]
                     if key.kind == KeyEventKind::Press {
-                        self.handle_key(key.code);
+                        self.handle_key(key);
                     }
                     #[cfg(windows)]
                     if key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat {
-                        self.handle_key(key.code);
+                        self.handle_key(key);
                     }
                 }
                 has_event = event::poll(Duration::ZERO)?;
@@ -146,9 +145,10 @@ impl ViewApp {
         Ok(())
     }
 
-    pub fn handle_key(&mut self, code: KeyCode) {
-        match code {
+    pub fn handle_key(&mut self, key: KeyEvent) {
+        match key.code {
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
+            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => self.quit = true,
 
             KeyCode::Down => self.scroll_table.select_next_row(),
             KeyCode::Up => self.scroll_table.select_previous_row(),
