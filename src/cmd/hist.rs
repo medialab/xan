@@ -74,6 +74,7 @@ hist options:
                              colors, even when the output could not handle them.
                              [default: auto]
     -P, --hide-percent       Don't show percentages.
+    --hide-labels            Don't show bar labels.
     -u, --unit <unit>        Value unit.
     -D, --dates              Set to indicate your values are dates (supporting year, year-month or
                              year-month-day). This will sort the bars by date, and add missing dates.
@@ -107,6 +108,7 @@ struct Args {
     flag_rainbow: bool,
     flag_name: String,
     flag_hide_percent: bool,
+    flag_hide_labels: bool,
     flag_unit: Option<String>,
     flag_category: Option<Selector>,
     flag_bar_size: String,
@@ -277,12 +279,19 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         let remaining_cols = cols - pct_cols;
         let count_cols = histogram.value_max_width().unwrap();
-        let label_cols = usize::min(
-            (remaining_cols as f64 * 0.4).floor() as usize,
-            histogram.label_max_width().unwrap(),
-        );
-        let bar_cols =
-            remaining_cols - (count_cols + value_max_width_unit_addendum) - label_cols - 4;
+        let label_cols = if args.flag_hide_labels {
+            0
+        } else {
+            usize::min(
+                (remaining_cols as f64 * 0.4).floor() as usize,
+                histogram.label_max_width().unwrap(),
+            )
+        };
+        let separators_cols = if args.flag_hide_labels { 3 } else { 4 };
+        let bar_cols = remaining_cols
+            - (count_cols + value_max_width_unit_addendum)
+            - label_cols
+            - separators_cols;
 
         let mut odd = false;
 
@@ -367,8 +376,12 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
             writeln!(
                 &mut out,
-                "{} |{}{}{}|{}|",
-                label,
+                "{}|{}{}{}|{}|",
+                if args.flag_hide_labels {
+                    "".normal()
+                } else {
+                    format!("{} ", label).normal()
+                },
                 if bar.value == 0.0 {
                     count.dimmed()
                 } else {
