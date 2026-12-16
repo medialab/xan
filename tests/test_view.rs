@@ -96,7 +96,7 @@ fn view_ignore_env() {
     cmd.arg("data.csv").env_remove("XAN_VIEW_ARGS");
     let expected: String = wrk.stdout(&mut cmd);
 
-    let defaults = "-t borderless -I -M -S 2 --color always";
+    let defaults = "--theme borderless -I -M -S 2 --color always";
 
     let mut cmd = wrk.command("view");
     cmd.arg("data.csv").env("XAN_VIEW_ARGS", defaults);
