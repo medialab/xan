@@ -53,6 +53,7 @@ The **laminated** update.
 * Adding `xan view --diff`.
 * Adding the `-f/--evaluate-file` flag to `xan agg`, `xan groupby` & `xan parallel (agg|groupby)`.
 * Adding `xan select --raw` & `xan drop --raw`.
+* Adding `xan hist --hide-labels`.
 
 *Fixes*
 
