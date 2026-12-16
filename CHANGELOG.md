@@ -23,6 +23,8 @@ The **laminated** update.
 * `xan scrape -F/--foreach` becomes `-S/--foreach-selector`.
 * Moonblade `//` becomes infix `idiv` and `//` can now be used as well as `#` to write comments.
 * Renaming moonblade `isfile` function to `is_file`.
+* Dropping `xan view --theme striped`.
+* Dropping `xan view --theme` short flag `-t` in favor of `--tui`.
 
 *Features*
 
@@ -53,6 +55,7 @@ The **laminated** update.
 * Adding `xan view --diff`.
 * Adding the `-f/--evaluate-file` flag to `xan agg`, `xan groupby` & `xan parallel (agg|groupby)`.
 * Adding `xan select --raw` & `xan drop --raw`.
+* Adding `xan view -t/--tui`.
 * Adding `xan hist --hide-labels`.
 
 *Fixes*

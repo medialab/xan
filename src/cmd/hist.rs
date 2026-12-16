@@ -380,7 +380,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 if args.flag_hide_labels {
                     "".normal()
                 } else {
-                    format!("{} ", label).normal()
+                    format!("{label} ").normal()
                 },
                 if bar.value == 0.0 {
                     count.dimmed()

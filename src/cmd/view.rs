@@ -13,6 +13,8 @@ use crate::config::{Config, Delimiter};
 use crate::read::LeakySponge;
 use crate::utils::{self, ColorMode, DataType};
 
+use crate::tui::{FrameTheme, ViewApp};
+
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 pub enum ComplexToggle {
     #[default]
@@ -50,6 +52,23 @@ impl<T: AsRef<str>> FrameIntensityExt for T {
     }
 }
 
+impl FrameIntensity {
+    fn tui_style(self) -> ratatui::style::Style {
+        use ratatui::style::{Color, Modifier, Style};
+
+        let base = Style::new().remove_modifier(Modifier::BOLD | Modifier::ITALIC);
+
+        match self {
+            FrameIntensity::Low => base.fg(Color::DarkGray).add_modifier(Modifier::DIM),
+            FrameIntensity::Medium => base.fg(Color::DarkGray),
+            FrameIntensity::High => base
+                .fg(Color::Reset)
+                .bg(Color::Reset)
+                .add_modifier(Modifier::DIM),
+        }
+    }
+}
+
 fn prepend(record: &StringRecord, cell_value: &str) -> StringRecord {
     let mut new_record = StringRecord::new();
     new_record.push_field(cell_value);
@@ -59,6 +78,8 @@ fn prepend(record: &StringRecord, cell_value: &str) -> StringRecord {
 }
 
 const HEADERS_ROWS: usize = 8;
+const MAX_RATIO_EXTEND: f64 = 0.75;
+const MAX_RATIO_TUI: f64 = 0.4;
 
 type BoxCharsArray = [char; 11];
 
@@ -87,7 +108,6 @@ struct ViewTheme {
     box_chars: BoxCharsArray,
     hr_under_headers: bool,
     external_borders: bool,
-    striped: bool,
 }
 
 impl Default for ViewTheme {
@@ -98,7 +118,6 @@ impl Default for ViewTheme {
             box_chars: BOX_CHARS,
             hr_under_headers: true,
             external_borders: true,
-            striped: false,
         }
     }
 }
@@ -122,7 +141,6 @@ impl ViewTheme {
             box_chars: INVISIBLE_BOX_CHARS,
             hr_under_headers: false,
             external_borders: false,
-            ..Self::default()
         }
     }
 
@@ -138,17 +156,6 @@ impl ViewTheme {
             index_column_header: " ",
             external_borders: false,
             ..Self::default()
-        }
-    }
-
-    fn striped() -> Self {
-        Self {
-            padding: "",
-            index_column_header: " ",
-            box_chars: INVISIBLE_BOX_CHARS,
-            hr_under_headers: false,
-            external_borders: false,
-            striped: true,
         }
     }
 
@@ -207,6 +214,46 @@ impl ViewTheme {
     fn vertical(&self) -> char {
         self.box_chars[BoxChar::Vertical as usize]
     }
+
+    fn tui_frame(&self, intensity: FrameIntensity) -> FrameTheme {
+        use ratatui::widgets::BorderType;
+
+        // the frozen separator is drawn with double lines, except for
+        // invisible themes where its junctions must stay blank
+        let invisible = self.box_chars == INVISIBLE_BOX_CHARS;
+
+        FrameTheme {
+            vertical: self.vertical(),
+            horizontal: self.box_chars[BoxChar::Horizontal as usize],
+            cross: self.cross_full(),
+            tee_down: self.cross_bottom(),
+            tee_up: self.cross_up(),
+            tee_right: self.cross_right(),
+            tee_left: self.cross_left(),
+            corner_bottom_right: self.corner_bottom_right(),
+            padding: self.padding.chars().count(),
+            external_borders: self.external_borders,
+            border_type: if self.box_chars == ROUNDED_BOX_CHARS {
+                BorderType::Rounded
+            } else {
+                BorderType::Plain
+            },
+            separator_border_type: if invisible {
+                BorderType::Plain
+            } else {
+                BorderType::Double
+            },
+            separator_tee_down: if invisible {
+                self.cross_bottom()
+            } else {
+                '╥'
+            },
+            separator_tee_up: if invisible { self.cross_up() } else { '╨' },
+            separator_cross: if invisible { self.cross_full() } else { '╫' },
+            hr_under_headers: self.hr_under_headers,
+            style: intensity.tui_style(),
+        }
+    }
 }
 
 impl FromStr for ViewTheme {
@@ -219,7 +266,6 @@ impl FromStr for ViewTheme {
             "compact" => Self::compact(),
             "rounded" => Self::rounded(),
             "slim" => Self::slim(),
-            "striped" => Self::striped(),
             _ => return Err(format!("unknown \"{s}\" theme!")),
         })
     }
@@ -232,9 +278,9 @@ shiny colors & all.
 The command will by default try to display as many columns as possible but
 will truncate cells/columns to avoid overflowing available terminal screen.
 
-If you want to display all the columns using a pager, prefer using
-the -p/--pager flag that internally rely on the ubiquitous \"less\"
-command.
+If you want to display and browse all the columns you have 2 ways to do so:
+    - the -t/--tui flag, spawning a dedicated terminal interface
+    - the -p/--pager flag, forwarding internally to the ubiquitous \"less\" pager.
 
 If you still want to use a pager manually, don't forget to use
 the -e/--expand and --color=always flags before piping like so:
@@ -242,16 +288,24 @@ the -e/--expand and --color=always flags before piping like so:
     $ xan view -e --color=always file.csv | less -SR
 
 Finally, it is possible to customize the default behavior of this command through
-the \"XAN_VIEW_ARGS\" environment variable. This variable takes a series of
-supported flags: -t/--theme, -p/--pager, -l/--limit, -R/--rainbow, -E/--sanitize-emojis,
-and -S/--significance, -I/--hide-index, --color, --repeat-headers, --reveal-whitespace
-& -M/--hide-info. Other flags are ignored.
+the \"XAN_VIEW_ARGS\" environment variable. Here are the supported flags:
+    * --theme
+    * -p/--pager
+    * -l/--limit
+    * -R/--rainbow
+    * -E/--sanitize-emojis
+    * -S/--significance
+    * -I/--hide-index
+    * --color
+    * --repeat-headers
+    * --reveal-whitespace
+    * -M/--hide-info
 
-To use the `borderless` theme, hide the index column and restrict the number of
-floating points decimals to be shown by default, here is how it would be done
-through the \"XAN_VIEW_ARGS\" variable:
+For instance, to use the `borderless` theme, hide the index column and restrict
+the number of floating points decimals to be shown by default, here is how it
+would be done through the \"XAN_VIEW_ARGS\" variabl²e:
 
-    $ XAN_VIEW_ARGS=\"-t borderless -S 5 -I\"
+    $ XAN_VIEW_ARGS=\"--theme borderless -S 5 -I\"
 
 Use the --ignore-defaults flag to ignore this variable entirely, which is
 recommended in scripts where the output should not depend on user preferences.
@@ -262,70 +316,79 @@ Usage:
     xan view --help
 
 view options:
-    -s, --select <arg>          Select the columns to visualize. See 'xan select -h'
-                                for the full syntax.
-    -t, --theme <name>          Theme for the table display, one of: \"table\", \"borderless\",
-                                \"compact\", \"rounded\", \"slim\" or \"striped\".
-                                [default: table]
-    --name <name>               Name for the viewed table. Will default to the path of the file
-                                if any or \"<stdin>\" when viewing standard input.
-    -p, --pager                 Automatically use the \"less\" command to page the results.
-                                Ignored when stdout is not a terminal, e.g. when piping
-                                or redirecting to a file. This flag does not work on windows!
-    --no-pager                  Never page the results, even if -p/--pager is given or
-                                set through the \"XAN_VIEW_ARGS\" environment variable.
-    -A, --all                   Remove the row limit and display everything.
-    -l, --limit <number>        Maximum of rows to read into memory. Use -A, --all or
-                                set to 0 to disable the limit. Defaults to 100 rows, or 5 rows
-                                when -T/--tee is set.
-    -R, --rainbow               Alternating colors for columns, rather than color by value type.
-    --cols <num>                Width of the graph in terminal columns, i.e. characters.
-                                Defaults to using all your terminal's width or 80 if
-                                terminal's size cannot be found (i.e. when piping to file).
-                                Can also be given as a ratio or percentage of the terminal's width
-                                e.g. \"45%\" or \"0.5\".
-    --color <when>              When to color the output using ANSI escape codes.
-                                Use `auto` for automatic detection, `never` to
-                                disable colors completely and `always` to force
-                                colors, even when the output could not handle them.
-                                [default: auto]
-    --frame-intensity <mode>    Color intensity of the table's frames. Can be used to subdue frame
-                                color and be easier on the eye if required. Must be one of
-                                \"low\", \"medium\" or \"high\".
-                                [default: high]
-    -e, --expand                Expand the table so that in can be easily piped to
-                                a pager such as \"less\", with larger width constraints.
-    -E, --sanitize-emojis       Replace emojis by their shortcode to avoid formatting issues.
-    -S, --significance <n>      Maximum floating point significance used to format numbers.
-    -k, --thousands-sep <sep>   Thousands separator to use when formatting values detected as numbers.
-    -I, --hide-index            Hide the row index on the left.
-    -M, --hide-info             Hide information about number of displayed columns, rows etc.
-    --hide-headers              Hide the headers. Implied when -n, --no-headers is given.
-    -g, --groupby <cols>        Isolate and emphasize groups of rows, represented by consecutive
-                                rows with identical values in selected columns.
-    -r, --right <col>           Force right alignment of selected columns.
-    --repeat-headers <when>     When to repeat headers at the bottom of the printed table.
-                                By default, the header is repeated when your terminal is too short
-                                to display the full data, meaning you will need to scroll up to see
-                                the headers. Use `auto` for automatic detection, `never` or `always`.
-                                [default: auto]
+    -s, --select <arg>    Select the columns to visualize. See 'xan select -h'
+                          for the full syntax.
+    -g, --groupby <cols>  Isolate and emphasize groups of rows, represented by consecutive
+                          rows with identical values in selected columns.
+    -l, --limit <number>  Maximum of rows to read into memory. Use -A, --all or
+                          set to 0 to disable the limit. Defaults to 100 rows, or 5 rows
+                          when -T/--tee is set.
+    -A, --all             Remove the row limit and display everything.
+    --cols <num>          Width of the graph in terminal columns, i.e. characters.
+                          Defaults to using all your terminal's width or 80 if
+                          terminal's size cannot be found (i.e. when piping to file).
+                          Can also be given as a ratio or percentage of the terminal's width
+                          e.g. \"45%\" or \"0.5\".
+    -e, --expand          Expand the table so that in can be easily piped to
+                          a pager such as \"less\", with larger width constraints.
+    --ignore-env          Ignore flags overrides given to the \"XAN_VIEW_ARGS\" environment
+                          variable.
+
+mode options:
+    -t, --tui    Display result in a terminal user interface.
+    -p, --pager  Automatically use the \"less\" command to page the results.
+                 Ignored when stdout is not a terminal, e.g. when piping
+                 or redirecting to a file. This flag does not work on windows!
+    --no-pager   Never page the results, even if -p/--pager is given or
+                 set through the \"XAN_VIEW_ARGS\" environment variable.
+    -T, --tee    When used, will print the table to stderr and forward given stream
+                 to stdout. Very useful to print transitional tables in pipes.
+                 Default --limit will be set to 5 and implies --color=always
+                 as well as --repeat-headers=never. Incompatible with -p/--pager,
+                 but takes precedence over it when set through the
+                 \"XAN_VIEW_ARGS\" environment variable.
+
+formatting options:
     --reveal-whitespace <when>  When to reveal leading/trailing whitespace using mid dots and highlight
                                 carriage return, tabulation, line feed etc. Those are by default
                                 revealed when color is enabled for the output. Use `auto` for
                                 automatic detection, `never` or `always`.
                                 [default: auto]
-    -T, --tee                   When used, will print the table to stderr and forward given stream
-                                to stdout. Very useful to print transitional tables in pipes.
-                                Default --limit will be set to 5 and implies --color=always
-                                as well as --repeat-headers=never. Incompatible with -p/--pager,
-                                but takes precedence over it when set through the
-                                \"XAN_VIEW_ARGS\" environment variable.
-    --ignore-env                Ignore flags overrides given to the \"XAN_VIEW_ARGS\" environment
-                                variable.
-    --diff                      Highlight cells that have different values than the equivalent one in the
-                                row above them. This can be useful to identify near duplicates. Note
-                                that this flag knows how to work with -g/--groupby so that the test resets
-                                on each new group.
+    -E, --sanitize-emojis       Replace emojis by their shortcode to avoid formatting issues.
+    -S, --significance <n>      Maximum floating point significance used to format numbers.
+    -k, --thousands-sep <sep>   Thousands separator to use when formatting values detected as numbers.
+    -r, --right <col>           Force right alignment of selected columns.
+
+table customization options:
+    --name <name>             Name for the viewed table. Will default to the path of the file
+                              if any or <stdin> when viewing standard input.
+    --theme <name>            Theme for the table display, one of: \"table\", \"borderless\",
+                              \"compact\", \"rounded\", or \"slim\".
+                              [default: table]
+    --frame-intensity <mode>  Color intensity of the table's frames. Can be used to subdue frame
+                              color and be easier on the eye if required. Must be one of
+                              \"low\", \"medium\" or \"high\".
+                              [default: high]
+    -I, --hide-index          Hide the row index on the left.
+    -M, --hide-info           Hide information about number of displayed columns, rows etc.
+    --hide-headers            Hide the headers. Implied when -n, --no-headers is given.
+    --repeat-headers <when>   When to repeat headers at the bottom of the printed table.
+                              By default, the header is repeated when your terminal is too short
+                              to display the full data, meaning you will need to scroll up to see
+                              the headers. Use `auto` for automatic detection, `never` or `always`.
+                              [default: auto]
+
+coloring options:
+    -R, --rainbow   Alternating colors for columns, rather than color by value type.
+    --diff          Highlight cells that have different values than the equivalent one in the
+                    row above them. This can be useful to identify near duplicates. Note
+                    that this flag knows how to work with -g/--groupby so that the test resets
+                    on each new group.
+    --color <when>  When to color the output using ANSI escape codes.
+                    Use `auto` for automatic detection, `never` to
+                    disable colors completely and `always` to force
+                    colors, even when the output could not handle them.
+                    [default: auto]
 
 Common options:
     -h, --help             Display this message
@@ -340,6 +403,7 @@ struct Args {
     arg_input: Option<String>,
     flag_select: Selector,
     flag_pager: bool,
+    flag_tui: bool,
     flag_no_pager: bool,
     flag_theme: String,
     flag_cols: Option<String>,
@@ -383,17 +447,27 @@ impl Args {
             self.flag_pager = false;
         }
 
-        if (self.flag_pager || self.flag_tee) && !self.flag_color.is_never() {
+        if (self.flag_pager || self.flag_tee || self.flag_tui) && !self.flag_color.is_never() {
             self.flag_color = ColorMode::Always;
         }
 
         if self.flag_limit.is_none() {
             self.flag_limit = Some(if self.flag_tee { 5 } else { 100 });
         }
+
+        if self.flag_tui {
+            self.flag_sanitize_emojis = true;
+        }
     }
 
-    fn infer_expand(&self) -> bool {
-        self.flag_pager || self.flag_expand
+    fn infer_expand_max_ratio(&self) -> Option<f64> {
+        if self.flag_pager || self.flag_expand {
+            Some(MAX_RATIO_EXTEND)
+        } else if self.flag_tui {
+            Some(MAX_RATIO_TUI)
+        } else {
+            None
+        }
     }
 
     fn merge(from_env: Self, mut from_argv: Self) -> Self {
@@ -415,10 +489,15 @@ impl Args {
             from_argv.flag_hide_info = true;
         }
 
-        // NOTE: -T/--tee is incompatible with the pager and should take precedence
-        // over a default
-        if !from_argv.flag_pager && from_env.flag_pager && !from_argv.flag_tee {
-            from_argv.flag_pager = true;
+        // NOTE: -T/--tee is incompatible with the pager and the tui and should
+        // take precedence over a default
+        if !from_argv.flag_pager && !from_argv.flag_tui && !from_argv.flag_tee {
+            if from_env.flag_pager {
+                from_argv.flag_pager = true;
+            }
+            if from_env.flag_tui {
+                from_argv.flag_tui = true;
+            }
         }
 
         if !from_argv.flag_rainbow && from_env.flag_rainbow {
@@ -482,6 +561,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     if args.flag_tee && args.flag_pager {
         Err("-T/--tee does not work with -p/--pager!")?;
+    }
+
+    if args.flag_tee && args.flag_tui {
+        Err("-T/--tee does not work with --tui!")?;
+    }
+
+    if args.flag_pager && args.flag_tui {
+        Err("-p/--pager does not work with --tui!")?;
     }
 
     let emoji_sanitizer_opt = args.flag_sanitize_emojis.then(utils::EmojiSanitizer::new);
@@ -748,15 +835,15 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let displayed_columns = infer_best_column_display(
         cols,
         &max_column_widths,
-        args.infer_expand(),
+        args.infer_expand_max_ratio(),
         if args.flag_hide_index { 0 } else { 1 },
         padding,
     );
 
     let all_columns_shown = displayed_columns.len() == headers.len();
 
-    // NOTE: we setup the pager when everything has been read and process and no error
-    // occurred along the way, so that we don't get to read a paged error
+    // NOTE: we setup the pager or the tui when everything has been read and process
+    // and no error occurred along the way, so that we don't get to read a paged error
     if args.flag_pager {
         #[cfg(not(windows))]
         {
@@ -767,6 +854,32 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         {
             Err("The -p/--pager flag does not work on windows, sorry :'(".to_string())?;
         }
+    }
+
+    let name = match (&args.flag_name, &args.arg_input) {
+        (Some(name), _) => name,
+        (None, Some(filename)) => filename,
+        (None, None) => "<stdin>",
+    };
+
+    if args.flag_tui {
+        let mut terminal = ratatui::init();
+
+        let result = ViewApp::new(
+            name.to_string(),
+            headers,
+            records,
+            displayed_columns.left,
+            all_records_buffered,
+            args.flag_hide_headers,
+            args.flag_hide_index,
+            theme.tui_frame(args.flag_frame_intensity),
+        )
+        .run(&mut terminal);
+
+        ratatui::restore();
+
+        return result;
     }
 
     let write_info = |out: &mut Box<dyn Write>| -> Result<(), io::Error> {
@@ -799,12 +912,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             } else {
                 format!("{} first rows", pretty_records_len.cyan())
             },
-            match (&args.flag_name, &args.arg_input) {
-                (Some(name), _) => name,
-                (None, Some(filename)) => filename,
-                (None, None) => "<stdin>",
-            }
-            .dimmed()
+            name.dimmed()
         )?;
 
         Ok(())
@@ -872,62 +980,52 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             Ok(())
         };
 
-    let write_row = |out: &mut Box<dyn Write>,
-                     row: Vec<colored::ColoredString>,
-                     mut dimmed: bool|
-     -> Result<(), io::Error> {
-        if !theme.striped {
-            dimmed = false;
-        }
-
-        if theme.external_borders {
-            write!(
-                out,
-                "{}",
-                format!("{}{}", theme.vertical(), padding)
-                    .frame_intensity(args.flag_frame_intensity)
-            )?;
-        }
-
-        for (i, cell) in row.iter().enumerate() {
-            if i != 0 {
+    let write_row =
+        |out: &mut Box<dyn Write>, row: Vec<colored::ColoredString>| -> Result<(), io::Error> {
+            if theme.external_borders {
                 write!(
                     out,
                     "{}",
-                    format!("{}{}{}", padding, theme.vertical(), padding)
+                    format!("{}{}", theme.vertical(), padding)
                         .frame_intensity(args.flag_frame_intensity)
                 )?;
             }
 
-            if dimmed {
-                write!(out, "{}", cell.clone().reversed())?;
-            } else {
+            for (i, cell) in row.iter().enumerate() {
+                if i != 0 {
+                    write!(
+                        out,
+                        "{}",
+                        format!("{}{}{}", padding, theme.vertical(), padding)
+                            .frame_intensity(args.flag_frame_intensity)
+                    )?;
+                }
+
                 write!(out, "{cell}")?;
+
+                if !all_columns_shown && Some(i) == displayed_columns.split_point() {
+                    write!(
+                        out,
+                        "{}",
+                        format!("{}{}{}…", padding, theme.vertical(), padding)
+                            .frame_intensity(args.flag_frame_intensity),
+                    )?;
+                }
             }
 
-            if !all_columns_shown && Some(i) == displayed_columns.split_point() {
+            if theme.external_borders {
                 write!(
                     out,
                     "{}",
-                    format!("{}{}{}…", padding, theme.vertical(), padding)
-                        .frame_intensity(args.flag_frame_intensity),
+                    format!("{}{}", padding, theme.vertical())
+                        .frame_intensity(args.flag_frame_intensity)
                 )?;
             }
-        }
 
-        if theme.external_borders {
-            write!(
-                out,
-                "{}",
-                format!("{}{}", padding, theme.vertical())
-                    .frame_intensity(args.flag_frame_intensity)
-            )?;
-        }
+            writeln!(out)?;
 
-        writeln!(out)?;
-
-        Ok(())
-    };
+            Ok(())
+        };
 
     let write_headers = |out: &mut Box<dyn Write>, above: bool| -> Result<(), io::Error> {
         if above || theme.hr_under_headers {
@@ -962,7 +1060,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             })
             .collect();
 
-        write_row(out, headers_row, false)?;
+        write_row(out, headers_row)?;
 
         if !above || theme.hr_under_headers {
             write_horizontal_ruler(
@@ -996,9 +1094,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     }
 
     let mut last_group: Option<StringRecord> = None;
-    let mut record_i: usize = 0;
 
-    for (record, types) in records.iter() {
+    for (record_i, (record, types)) in records.iter().enumerate() {
         let (need_to_draw_hr, need_to_erase_sel) = if let Some(groupby_sel) = &groupby_sel_opt {
             let current_key = groupby_sel.select(record).collect::<StringRecord>();
 
@@ -1067,8 +1164,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             })
             .collect();
 
-        write_row(&mut output, row, record_i % 2 == 0)?;
-        record_i += 1;
+        write_row(&mut output, row)?;
     }
 
     if !all_records_buffered {
@@ -1085,7 +1181,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             })
             .collect();
 
-        write_row(&mut output, row, record_i % 2 == 0)?;
+        write_row(&mut output, row)?;
     }
 
     if need_to_repeat_headers {
@@ -1115,10 +1211,17 @@ fn adjust_column_widths(widths: &[usize], max_width: usize) -> Vec<usize> {
 }
 
 #[derive(Debug)]
-struct DisplayedColumn {
+pub struct DisplayedColumn {
     index: usize,
     allowed_width: usize,
     max_width: usize,
+}
+
+impl DisplayedColumn {
+    // used in tui/app.rs
+    pub fn allowed_width(&self) -> usize {
+        self.allowed_width
+    }
 }
 
 #[derive(Debug)]
@@ -1140,25 +1243,6 @@ impl DisplayedColumns {
 
     fn split_point(&self) -> Option<usize> {
         self.left.last().map(|col| col.index)
-    }
-
-    fn from_widths(cols: usize, widths: Vec<usize>) -> Self {
-        let left = widths
-            .iter()
-            .copied()
-            .enumerate()
-            .map(|(i, w)| DisplayedColumn {
-                index: i,
-                allowed_width: w,
-                max_width: w,
-            })
-            .collect::<Vec<_>>();
-
-        DisplayedColumns {
-            max_allowed_cols: cols,
-            left,
-            right: Vec::new(),
-        }
     }
 
     fn len(&self) -> usize {
@@ -1215,16 +1299,27 @@ impl<'a> Iterator for DisplayedColumnsIter<'a> {
 fn infer_best_column_display(
     cols: usize,
     max_column_widths: &[usize],
-    expand: bool,
+    expand_max_ratio: Option<f64>,
     left_advantage: usize,
     padding: &str,
 ) -> DisplayedColumns {
-    if expand {
-        // NOTE: we keep max column size to 3/4 of current screen
-        return DisplayedColumns::from_widths(
-            cols,
-            adjust_column_widths(max_column_widths, ((cols as f64) * 0.75) as usize),
-        );
+    if let Some(ratio) = expand_max_ratio {
+        let left = max_column_widths
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, w)| DisplayedColumn {
+                index: i,
+                allowed_width: w.min(((cols as f64) * ratio) as usize),
+                max_width: w,
+            })
+            .collect::<Vec<_>>();
+
+        return DisplayedColumns {
+            max_allowed_cols: cols,
+            left,
+            right: Vec::new(),
+        };
     }
 
     let per_cell_padding_cols = padding.len() * 2 + 1;
