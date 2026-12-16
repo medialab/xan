@@ -274,9 +274,9 @@ heatmap options:
                             on the height of your terminal.
                             Cannot be used with --hide-labels/--hide-col-labels.
     --hide-labels           Don't display labels in the terminal.
-                            Cannot be used with ---repeat-headers.
+                            Cannot be used with --repeat-headers.
     --hide-col-labels       Don't display col labels in the terminal.
-                            Cannot be used with ---repeat-headers.
+                            Cannot be used with --repeat-headers.
     --hide-row-labels       Don't display row labels in the terminal.
     --color <when>          When to color the output using ANSI escape codes.
                             Use `auto` for automatic detection, `never` to
