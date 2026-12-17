@@ -50,8 +50,8 @@ count options:
 Common options:
     -h, --help             Display this message
     -o, --output <file>    Write output to <file> instead of stdout.
-    -n, --no-headers       When set, the first row will not be included in
-                           the count.
+    -n, --no-headers       When set, the first row will not be interpreted
+                           as headers and will be included in the count.
     -d, --delimiter <arg>  The field delimiter for reading CSV data.
                            Must be a single character.
 ";
