@@ -9,6 +9,7 @@ use ratatui::{
 use crate::tui::view_app::ViewApp;
 
 pub struct ViewInfo {
+    #[cfg(debug_assertions)]
     pub canvas: Size,
     pub viewport: Size,
     pub offset: Position,
@@ -83,8 +84,6 @@ impl ViewInfo {
     fn get_all_infos(&self, app: &ViewApp) -> Vec<Line<'static>> {
         let (x, y) = (self.offset.x, self.offset.y);
         let (vw, vh) = (self.viewport.width, self.viewport.height);
-        let max_x = self.canvas.width.saturating_sub(self.viewport.width);
-        let max_y = self.canvas.height.saturating_sub(self.viewport.height);
 
         let visible_rows = if app.is_empty() {
             "-".to_string()
@@ -128,22 +127,29 @@ impl ViewInfo {
             kv("Frozen column", opt(app.frozen_column())),
             Line::raw(""),
         ];
+
         #[cfg(debug_assertions)]
-        lines.extend(vec![
-            double_kv(
-                "Canvas body",
-                format!("{}x{}", self.canvas.width, self.canvas.height),
-                "Viewport body",
-                format!("{vw}x{vh}"),
-            ),
-            double_kv(
-                "Offset",
-                format!("x={x} y={y}"),
-                "Offset max",
-                format!("x={max_x} y={max_y}"),
-            ),
-            Line::raw(""),
-        ]);
+        {
+            let max_x = self.canvas.width.saturating_sub(self.viewport.width);
+            let max_y = self.canvas.height.saturating_sub(self.viewport.height);
+
+            lines.extend(vec![
+                double_kv(
+                    "Canvas body",
+                    format!("{}x{}", self.canvas.width, self.canvas.height),
+                    "Viewport body",
+                    format!("{vw}x{vh}"),
+                ),
+                double_kv(
+                    "Offset",
+                    format!("x={x} y={y}"),
+                    "Offset max",
+                    format!("x={max_x} y={max_y}"),
+                ),
+                Line::raw(""),
+            ]);
+        }
+
         lines.extend(keys_help());
         lines
     }

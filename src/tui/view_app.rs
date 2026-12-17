@@ -198,6 +198,7 @@ impl ViewApp {
 
         if self.show_info {
             let view = ViewInfo {
+                #[cfg(debug_assertions)]
                 canvas: self.scroll_table.body_size(),
                 viewport: self.scroll_table.viewport(),
                 offset: self.scroll_table.offset(),
