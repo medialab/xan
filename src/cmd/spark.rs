@@ -952,7 +952,7 @@ spark options:
                         filtered out.
     --share-scale       Whether to force series to share their y-axis.
     --hide-names        Whether to hide series' names.
-    --hide-legend       Whether to hide any kind of legend.
+    --hide-legend       Whether to hide legend on top of spark.
     --hide-all          Shorthand for --hide-names, --hide-legend.
     -F, --flatter       Print series names on top of them instead of to their left, to
                         make more space for series themselves.
@@ -1775,37 +1775,37 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
                     sparkline_renderer.render_distribution_legend(name_padding.len(), info);
                 }
+            }
 
-                if args.flag_show_percentages {
-                    sparkline_renderer.show_numbers(name_padding.len(), chunk, series_sum_opt);
-                }
+            if args.flag_show_percentages {
+                sparkline_renderer.show_numbers(name_padding.len(), chunk, series_sum_opt);
+            }
 
-                if args.flag_show_numbers {
-                    sparkline_renderer.show_numbers(name_padding.len(), chunk, None);
-                }
+            if args.flag_show_numbers {
+                sparkline_renderer.show_numbers(name_padding.len(), chunk, None);
+            }
 
-                if actually_cram {
-                    let color_map = &categories_opt.as_ref().unwrap().1;
+            if actually_cram {
+                let color_map = &categories_opt.as_ref().unwrap().1;
 
-                    let categories_chunk = &series.categories
-                        [chunk_i * chunk_size..chunk_i * chunk_size + chunk.len()];
+                let categories_chunk = &series.categories
+                    [chunk_i * chunk_size..chunk_i * chunk_size + chunk.len()];
 
-                    sparkline_renderer.cram_names(
+                sparkline_renderer.cram_names(
+                    name_padding.len(),
+                    categories_chunk
+                        .iter()
+                        .map(|category| color_map.get(*category).unwrap()),
+                );
+            }
+
+            if let Some(ticks) = &temporal_ticks_opt {
+                if matches!(args.flag_repeat_x_axis, RepeatMode::Yes) || i == pool.len() - 1 {
+                    sparkline_renderer.render_temporal_axis(
                         name_padding.len(),
-                        categories_chunk
-                            .iter()
-                            .map(|category| color_map.get(*category).unwrap()),
+                        chunk.len(),
+                        ticks,
                     );
-                }
-
-                if let Some(ticks) = &temporal_ticks_opt {
-                    if matches!(args.flag_repeat_x_axis, RepeatMode::Yes) || i == pool.len() - 1 {
-                        sparkline_renderer.render_temporal_axis(
-                            name_padding.len(),
-                            chunk.len(),
-                            ticks,
-                        );
-                    }
                 }
             }
 
