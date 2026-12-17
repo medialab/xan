@@ -97,7 +97,7 @@ spark options:
                         filtered out.
     --share-scale       Whether to force series to share their y-axis.
     --hide-names        Whether to hide series' names.
-    --hide-legend       Whether to hide any kind of legend.
+    --hide-legend       Whether to hide legend on top of spark.
     --hide-all          Shorthand for --hide-names, --hide-legend.
     -F, --flatter       Print series names on top of them instead of to their left, to
                         make more space for series themselves.
@@ -164,8 +164,8 @@ spark -c/--category options:
 
 Common options:
     -h, --help             Display this message
-    -n, --no-headers       When set, the first row will not be included in
-                           the count.
+    -n, --no-headers       When set, the first row will not be interpreted
+                           as headers.
     -d, --delimiter <arg>  The field delimiter for reading CSV data.
                            Must be a single character.
 ```

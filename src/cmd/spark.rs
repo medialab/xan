@@ -1019,8 +1019,8 @@ spark -c/--category options:
 
 Common options:
     -h, --help             Display this message
-    -n, --no-headers       When set, the first row will not be included in
-                           the count.
+    -n, --no-headers       When set, the first row will not be interpreted
+                           as headers.
     -d, --delimiter <arg>  The field delimiter for reading CSV data.
                            Must be a single character.
 "#;
@@ -1788,8 +1788,8 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             if actually_cram {
                 let color_map = &categories_opt.as_ref().unwrap().1;
 
-                let categories_chunk = &series.categories
-                    [chunk_i * chunk_size..chunk_i * chunk_size + chunk.len()];
+                let categories_chunk =
+                    &series.categories[chunk_i * chunk_size..chunk_i * chunk_size + chunk.len()];
 
                 sparkline_renderer.cram_names(
                     name_padding.len(),
@@ -1801,11 +1801,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
             if let Some(ticks) = &temporal_ticks_opt {
                 if matches!(args.flag_repeat_x_axis, RepeatMode::Yes) || i == pool.len() - 1 {
-                    sparkline_renderer.render_temporal_axis(
-                        name_padding.len(),
-                        chunk.len(),
-                        ticks,
-                    );
+                    sparkline_renderer.render_temporal_axis(name_padding.len(), chunk.len(), ticks);
                 }
             }
 
