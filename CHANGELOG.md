@@ -81,6 +81,7 @@ The **laminated** update.
 * Fixing commands parsing partial dates vs. timestamps.
 * Fixing `xan split -c & --segments`.
 * Fixing `xan p top -T/--ties`.
+* Fixing `xan spark --hide-legend` relation to `-C/--cram`, `-N/--show-numbers` & `-P/--show-percentages`.
 
 *Performance*
 
