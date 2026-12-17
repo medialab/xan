@@ -27,3 +27,13 @@ pub use values::Values;
 pub use welford::{
     CovarianceWelford, GeometricMeanWelford, HarmonicMeanWelford, RMSWelford, Welford,
 };
+
+/// Position of a row: the shard it was read from (the input file or file
+/// chunk when running `xan parallel`, always 0 otherwise) and its index in
+/// this shard. Order-dependent aggregators compare positions so that merging
+/// the results of several shards yields the same result as a sequential run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RowPosition {
+    pub shard: usize,
+    pub index: usize,
+}

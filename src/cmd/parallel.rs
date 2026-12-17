@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File};
@@ -831,7 +832,7 @@ impl Args {
     }
 
     fn inputs(&self) -> CliResult<(Vec<Input>, usize)> {
-        let mut inputs = if let Some(pattern) = &self.flag_glob {
+        let inputs = if let Some(pattern) = &self.flag_glob {
             utils::glob_but_for::<CliError>(pattern, self.flag_output.as_deref())?
                 .collect::<Result<Vec<_>, _>>()?
         } else if !self.arg_inputs.is_empty() {
@@ -878,10 +879,19 @@ impl Args {
         // TODO: we could also artificially chunk more to distribute load more evenly
         // in skewed contexts
 
-        // We sort input by size
+        // We allocate threads to inputs by decreasing size, but keep inputs
+        // in their original order, which some commands rely upon (e.g. to
+        // compute order-dependent aggregations such as `first`).
         // TODO: apply some factor on size when file is gzipped
-        inputs.sort_by_key(|p| Path::new(p).metadata().map(|m| m.len()).unwrap_or(0));
-        inputs.reverse();
+        let mut inputs_by_size = (0..inputs.len()).collect::<Vec<_>>();
+        inputs_by_size.sort_by_key(|i| {
+            Reverse(
+                Path::new(&inputs[*i])
+                    .metadata()
+                    .map(|m| m.len())
+                    .unwrap_or(0),
+            )
+        });
 
         let mut threads_per_input = vec![0; inputs.len()];
 
@@ -889,7 +899,7 @@ impl Args {
         let mut t: usize = 0;
 
         for _ in 0..threads {
-            threads_per_input[t] += 1;
+            threads_per_input[inputs_by_size[t]] += 1;
             t = (t + 1) % inputs.len();
         }
 
@@ -1539,36 +1549,41 @@ impl Args {
 
         let total_program_mutex: Mutex<Option<AggregationProgram>> = Mutex::new(None);
 
-        inputs.par_iter().try_for_each(|input| -> CliResult<()> {
-            let mut input_reader = self.io_reader(input)?;
-            let progress_bar = process_manager.start(&input.name(), input_reader.take_children());
-            let mut csv_reader = input_reader.take_simd_csv_reader();
-            let headers = input_reader.headers(csv_reader.byte_headers()?);
+        inputs
+            .par_iter()
+            .enumerate()
+            .try_for_each(|(shard, input)| -> CliResult<()> {
+                let mut input_reader = self.io_reader(input)?;
+                let progress_bar =
+                    process_manager.start(&input.name(), input_reader.take_children());
+                let mut csv_reader = input_reader.take_simd_csv_reader();
+                let headers = input_reader.headers(csv_reader.byte_headers()?);
 
-            let mut record = ByteRecord::new();
-            let mut program =
-                AggregationProgram::parse(self.arg_expr.as_ref().unwrap(), &headers, false)?;
+                let mut record = ByteRecord::new();
+                let mut program =
+                    AggregationProgram::parse(self.arg_expr.as_ref().unwrap(), &headers, false)?;
+                program.set_shard(shard);
 
-            let mut index: usize = 0;
+                let mut index: usize = 0;
 
-            while csv_reader.read_byte_record(&mut record)? {
-                program.run_with_record(index, &record)?;
-                index += 1;
+                while csv_reader.read_byte_record(&mut record)? {
+                    program.run_with_record(index, &record)?;
+                    index += 1;
 
-                progress_bar.tick();
-            }
+                    progress_bar.tick();
+                }
 
-            let mut total_program_opt = total_program_mutex.lock().unwrap();
+                let mut total_program_opt = total_program_mutex.lock().unwrap();
 
-            match total_program_opt.as_mut() {
-                Some(current_program) => current_program.merge(program),
-                None => *total_program_opt = Some(program),
-            };
+                match total_program_opt.as_mut() {
+                    Some(current_program) => current_program.merge(program),
+                    None => *total_program_opt = Some(program),
+                };
 
-            process_manager.stop(&input.name());
+                process_manager.stop(&input.name());
 
-            Ok(())
-        })?;
+                Ok(())
+            })?;
 
         if let Some(mut total_program) = total_program_mutex.into_inner().unwrap() {
             let mut writer = Config::new(&self.flag_output).simd_writer()?;
@@ -1587,40 +1602,48 @@ impl Args {
         let total_program_mutex: Mutex<Option<(ByteRecord, GroupAggregationProgram<ByteRecord>)>> =
             Mutex::new(None);
 
-        inputs.par_iter().try_for_each(|input| -> CliResult<()> {
-            let mut input_reader = self.io_reader(input)?;
-            let progress_bar = process_manager.start(&input.name(), input_reader.take_children());
-            let mut csv_reader = input_reader.take_simd_csv_reader();
-            let headers = input_reader.headers(csv_reader.byte_headers()?);
+        inputs
+            .par_iter()
+            .enumerate()
+            .try_for_each(|(shard, input)| -> CliResult<()> {
+                let mut input_reader = self.io_reader(input)?;
+                let progress_bar =
+                    process_manager.start(&input.name(), input_reader.take_children());
+                let mut csv_reader = input_reader.take_simd_csv_reader();
+                let headers = input_reader.headers(csv_reader.byte_headers()?);
 
-            let sel = self.arg_group.as_ref().unwrap().select(&headers, true)?;
+                let sel = self.arg_group.as_ref().unwrap().select(&headers, true)?;
 
-            let mut record = ByteRecord::new();
-            let mut program =
-                GroupAggregationProgram::parse(self.arg_expr.as_ref().unwrap(), &headers, false)?;
+                let mut record = ByteRecord::new();
+                let mut program = GroupAggregationProgram::parse(
+                    self.arg_expr.as_ref().unwrap(),
+                    &headers,
+                    false,
+                )?;
+                program.set_shard(shard);
 
-            let mut index: usize = 0;
+                let mut index: usize = 0;
 
-            while csv_reader.read_byte_record(&mut record)? {
-                let group = sel.select(&record).collect();
+                while csv_reader.read_byte_record(&mut record)? {
+                    let group = sel.select(&record).collect();
 
-                program.run_with_record(group, index, &record)?;
-                index += 1;
+                    program.run_with_record(group, index, &record)?;
+                    index += 1;
 
-                progress_bar.tick();
-            }
+                    progress_bar.tick();
+                }
 
-            let mut total_program_opt = total_program_mutex.lock().unwrap();
+                let mut total_program_opt = total_program_mutex.lock().unwrap();
 
-            match total_program_opt.as_mut() {
-                Some((_, current_program)) => current_program.merge(program),
-                None => *total_program_opt = Some((sel.select(&headers).collect(), program)),
-            };
+                match total_program_opt.as_mut() {
+                    Some((_, current_program)) => current_program.merge(program),
+                    None => *total_program_opt = Some((sel.select(&headers).collect(), program)),
+                };
 
-            process_manager.stop(&input.name());
+                process_manager.stop(&input.name());
 
-            Ok(())
-        })?;
+                Ok(())
+            })?;
 
         if let Some((group_headers, total_program)) = total_program_mutex.into_inner().unwrap() {
             let mut writer = Config::new(&self.flag_output).simd_writer()?;

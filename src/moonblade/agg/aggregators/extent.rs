@@ -3,6 +3,7 @@ use std::cmp::{Ordering, Reverse};
 use phylacter::TopKHeapMap;
 use simd_csv::ByteRecord;
 
+use super::RowPosition;
 use crate::moonblade::types::DynamicNumber;
 
 #[derive(Debug, Clone)]
@@ -61,7 +62,7 @@ impl<T: Copy + PartialOrd> Extent<T> {
 
 pub type NumericExtent = Extent<DynamicNumber>;
 
-type ArgExtentEntry = (DynamicNumber, (usize, ByteRecord, Option<usize>));
+type ArgExtentEntry = (DynamicNumber, (RowPosition, ByteRecord, Option<usize>));
 
 #[derive(Debug, Clone)]
 pub struct ArgExtent {
@@ -79,7 +80,7 @@ impl ArgExtent {
 
     pub fn add(
         &mut self,
-        index: usize,
+        position: RowPosition,
         value: DynamicNumber,
         record: &ByteRecord,
         col_index: Option<usize>,
@@ -87,33 +88,38 @@ impl ArgExtent {
         match &mut self.extent {
             None => {
                 self.extent = Some((
-                    (value, (index, record.clone(), col_index)),
-                    (value, (index, record.clone(), col_index)),
+                    (value, (position, record.clone(), col_index)),
+                    (value, (position, record.clone(), col_index)),
                 ))
             }
             Some(((min, min_arg), (max, max_arg))) => {
+                // NOTE: min and max are compared independently because they
+                // can be equal, and ties must be broken by row position in
+                // both cases, notably when merging.
                 match value.partial_cmp(min).unwrap() {
                     Ordering::Equal => {
-                        if min_arg.0 > index {
-                            *min_arg = (index, record.clone(), col_index);
+                        if min_arg.0 > position {
+                            *min_arg = (position, record.clone(), col_index);
                         }
                     }
                     Ordering::Less => {
                         *min = value;
-                        *min_arg = (index, record.clone(), col_index);
+                        *min_arg = (position, record.clone(), col_index);
                     }
-                    Ordering::Greater => match value.partial_cmp(max).unwrap() {
-                        Ordering::Equal => {
-                            if min_arg.0 > index {
-                                *min_arg = (index, record.clone(), col_index);
-                            }
+                    Ordering::Greater => (),
+                };
+
+                match value.partial_cmp(max).unwrap() {
+                    Ordering::Equal => {
+                        if max_arg.0 > position {
+                            *max_arg = (position, record.clone(), col_index);
                         }
-                        Ordering::Greater => {
-                            *max = value;
-                            *max_arg = (index, record.clone(), col_index);
-                        }
-                        _ => (),
-                    },
+                    }
+                    Ordering::Greater => {
+                        *max = value;
+                        *max_arg = (position, record.clone(), col_index);
+                    }
+                    Ordering::Less => (),
                 };
             }
         }
@@ -127,11 +133,11 @@ impl ArgExtent {
         self.extent.as_ref().map(|e| e.1.0)
     }
 
-    pub fn argmin(&self) -> Option<&(usize, ByteRecord, Option<usize>)> {
+    pub fn argmin(&self) -> Option<&(RowPosition, ByteRecord, Option<usize>)> {
         self.extent.as_ref().map(|e| &e.0.1)
     }
 
-    pub fn argmax(&self) -> Option<&(usize, ByteRecord, Option<usize>)> {
+    pub fn argmax(&self) -> Option<&(RowPosition, ByteRecord, Option<usize>)> {
         self.extent.as_ref().map(|e| &e.1.1)
     }
 
@@ -145,7 +151,7 @@ impl ArgExtent {
 
 #[derive(Debug, Clone)]
 pub struct ArgTop {
-    heap: TopKHeapMap<(DynamicNumber, Reverse<usize>), (ByteRecord, Option<usize>)>,
+    heap: TopKHeapMap<(DynamicNumber, Reverse<RowPosition>), (ByteRecord, Option<usize>)>,
 }
 
 impl ArgTop {
@@ -165,13 +171,13 @@ impl ArgTop {
 
     pub fn add(
         &mut self,
-        index: usize,
+        position: RowPosition,
         value: DynamicNumber,
         record: &ByteRecord,
         col_index: Option<usize>,
     ) {
         self.heap
-            .push_with((value, Reverse(index)), || (record.clone(), col_index));
+            .push_with((value, Reverse(position)), || (record.clone(), col_index));
     }
 
     pub fn top_indices(&self) -> impl Iterator<Item = usize> {
@@ -179,7 +185,7 @@ impl ArgTop {
             .clone()
             .into_sorted_vec()
             .into_iter()
-            .map(|((_, Reverse(i)), _)| i)
+            .map(|((_, Reverse(p)), _)| p.index)
     }
 
     pub fn top_records(&self) -> impl Iterator<Item = (usize, ByteRecord, Option<usize>)> {
@@ -187,7 +193,7 @@ impl ArgTop {
             .clone()
             .into_sorted_vec()
             .into_iter()
-            .map(|((_, Reverse(i)), r)| (i, r.0, r.1))
+            .map(|((_, Reverse(p)), r)| (p.index, r.0, r.1))
     }
 
     pub fn top_values(&self) -> impl Iterator<Item = DynamicNumber> {

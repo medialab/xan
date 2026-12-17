@@ -263,6 +263,117 @@ fn parallel_groupby() {
 }
 
 #[test]
+fn parallel_agg_order_dependent() {
+    let wrk = Workdir::new("parallel_agg_order_dependent");
+    wrk.create(
+        "data1.csv",
+        vec![
+            svec!["id", "n", "v"],
+            svec!["a", "5", ""],
+            svec!["b", "9", "x"],
+            svec!["c", "1", "y"],
+        ],
+    );
+    wrk.create(
+        "data2.csv",
+        vec![
+            svec!["id", "n", "v"],
+            svec!["d", "9", "z"],
+            svec!["e", "1", "w"],
+        ],
+    );
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("agg")
+        .arg("first(v) as first, last(v) as last, argmin(n, id) as argmin, argmax(n, id) as argmax, argtop(1, n, id) as argtop")
+        .arg("data1.csv")
+        .arg("data2.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+
+    let expected = vec![
+        svec!["first", "last", "argmin", "argmax", "argtop"],
+        svec!["x", "w", "c", "b", "[\"b\"]"],
+    ];
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn parallel_groupby_order_dependent() {
+    let wrk = Workdir::new("parallel_groupby_order_dependent");
+    wrk.create(
+        "data1.csv",
+        vec![
+            svec!["group", "id", "n", "v"],
+            svec!["g", "a", "5", ""],
+            svec!["g", "b", "9", "x"],
+            svec!["g", "c", "1", "y"],
+        ],
+    );
+    wrk.create(
+        "data2.csv",
+        vec![
+            svec!["group", "id", "n", "v"],
+            svec!["g", "d", "9", "z"],
+            svec!["g", "e", "1", "w"],
+        ],
+    );
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("groupby")
+        .arg("group")
+        .arg("first(v) as first, last(v) as last, argmin(n, id) as argmin, argmax(n, id) as argmax, argtop(1, n, id) as argtop")
+        .arg("data1.csv")
+        .arg("data2.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+
+    let expected = vec![
+        svec!["group", "first", "last", "argmin", "argmax", "argtop"],
+        svec!["g", "x", "w", "c", "b", "[\"b\"]"],
+    ];
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn parallel_agg_order_dependent_chunks() {
+    let wrk = Workdir::new("parallel_agg_order_dependent_chunks");
+    wrk.create("small.csv", vec![svec!["id", "n"], svec!["s", "0"]]);
+
+    let mut big = vec![svec!["id", "n"]];
+    big.extend((0..10_000).map(|i| vec![format!("b{}", i), "0".to_string()]));
+    wrk.create("big.csv", big);
+
+    let aggs = "first(id) as first, last(id) as last, argmax(n, id) as argmax, argtop(2, n, id, '|') as argtop";
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("agg").args(["-t", "4"]).arg(aggs).arg("big.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+
+    let expected = vec![
+        svec!["first", "last", "argmax", "argtop"],
+        svec!["b0", "b9999", "b0", "b0|b1"],
+    ];
+    assert_eq!(got, expected);
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("agg")
+        .args(["-t", "4"])
+        .arg(aggs)
+        .arg("small.csv")
+        .arg("big.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+
+    let expected = vec![
+        svec!["first", "last", "argmax", "argtop"],
+        svec!["s", "b9999", "s", "s|b0"],
+    ];
+    assert_eq!(got, expected);
+}
+
+#[test]
 fn parallel_top() {
     let wrk = Workdir::new("parallel_top");
     wrk.create("data1.csv", vec![svec!["n"], svec!["4"], svec!["7"]]);

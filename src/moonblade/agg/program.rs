@@ -9,7 +9,8 @@ use simd_csv::ByteRecord;
 use super::aggregators::{
     AllAny, ApproxCardinality, ApproxQuantiles, ArgExtent, ArgTop, Count, CovarianceWelford, First,
     Frequencies, GeometricMeanWelford, HarmonicMeanWelford, Last, LexicographicExtent, MedianType,
-    Numbers, NumericExtent, RMSWelford, Sum, TemporalExtent, Type, Types, Values, Welford,
+    Numbers, NumericExtent, RMSWelford, RowPosition, Sum, TemporalExtent, Type, Types, Values,
+    Welford,
 };
 use crate::collections::{
     IndexMap, MRUIndexMap, mru_map::Entry as MRUEntry, new_index_map, new_mru_index_map,
@@ -252,10 +253,10 @@ impl Aggregator {
             (ConcreteAggregationMethod::ArgMin(expr_opt), Self::ArgExtent(inner)) => {
                 if let Some((index, record, col_index)) = inner.argmin() {
                     match expr_opt {
-                        None => DynamicValue::from(*index),
+                        None => DynamicValue::from(index.index),
                         Some(expr) => {
                             return EvaluationContext::new_with_col_index(
-                                Some(*index),
+                                Some(index.index),
                                 *col_index,
                                 record,
                                 headers_index,
@@ -291,10 +292,10 @@ impl Aggregator {
             (ConcreteAggregationMethod::ArgMax(expr_opt), Self::ArgExtent(inner)) => {
                 if let Some((index, record, col_index)) = inner.argmax() {
                     match expr_opt {
-                        None => DynamicValue::from(*index),
+                        None => DynamicValue::from(index.index),
                         Some(expr) => {
                             return EvaluationContext::new_with_col_index(
-                                Some(*index),
+                                Some(index.index),
                                 *col_index,
                                 record,
                                 headers_index,
@@ -622,7 +623,7 @@ impl CompositeAggregator {
 
     fn process_value(
         &mut self,
-        row_index: usize,
+        position: RowPosition,
         value_opt: Option<DynamicValue>,
         record: &ByteRecord,
         col_index: Option<usize>,
@@ -654,22 +655,22 @@ impl CompositeAggregator {
                     }
                     Aggregator::ArgExtent(extent) => {
                         if !value.is_nullish() {
-                            extent.add(row_index, value.try_as_number()?, record, col_index);
+                            extent.add(position, value.try_as_number()?, record, col_index);
                         }
                     }
                     Aggregator::ArgTop(top) => {
                         if !value.is_nullish() {
-                            top.add(row_index, value.try_as_number()?, record, col_index);
+                            top.add(position, value.try_as_number()?, record, col_index);
                         }
                     }
                     Aggregator::First(first) => {
                         if !value.is_nullish() {
-                            first.add(row_index, value);
+                            first.add(position, value);
                         }
                     }
                     Aggregator::Last(last) => {
                         if !value.is_nullish() {
-                            last.add(row_index, value);
+                            last.add(position, value);
                         }
                     }
                     Aggregator::LexicographicExtent(extent) => {
@@ -1295,11 +1296,13 @@ impl ConcreteAggregationPlanner {
 fn run_with_record_on_aggregators<'a>(
     planner: &ConcreteAggregationPlanner,
     aggregators: impl Iterator<Item = &'a mut CompositeAggregator>,
-    row_index: usize,
+    position: RowPosition,
     record: &ByteRecord,
     headers_index: &HeadersIndex,
     col_index: Option<usize>,
 ) -> Result<(), SpecifiedEvaluationError> {
+    let row_index = position.index;
+
     for (unit, aggregator) in planner.execution_plan.iter().zip(aggregators) {
         let value = match &unit.expr {
             None => None,
@@ -1331,12 +1334,12 @@ fn run_with_record_on_aggregators<'a>(
         if let Some(DynamicValue::List(list)) = value {
             for v in Arc::into_inner(list).unwrap() {
                 aggregator
-                    .process_value(row_index, Some(v), record, col_index)
+                    .process_value(position, Some(v), record, col_index)
                     .map_err(|err| err.specify("<agg-expr>"))?;
             }
         } else {
             aggregator
-                .process_value(row_index, value, record, col_index)
+                .process_value(position, value, record, col_index)
                 .map_err(|err| err.specify("<agg-expr>"))?;
         }
     }
@@ -1350,6 +1353,7 @@ pub struct AggregationProgram {
     len: usize,
     planner: ConcreteAggregationPlanner,
     headers_index: HeadersIndex,
+    shard: usize,
 }
 
 impl AggregationProgram {
@@ -1366,6 +1370,7 @@ impl AggregationProgram {
             aggregators,
             len,
             headers_index,
+            shard: 0,
         }
     }
 
@@ -1385,6 +1390,12 @@ impl AggregationProgram {
 
     pub fn has_single_expr(&self) -> bool {
         self.len == 1
+    }
+
+    /// Set the position of the processed rows' shard relative to the other
+    /// programs this one will be merged with.
+    pub fn set_shard(&mut self, shard: usize) {
+        self.shard = shard;
     }
 
     pub fn clear(&mut self) {
@@ -1409,7 +1420,10 @@ impl AggregationProgram {
         run_with_record_on_aggregators(
             &self.planner,
             self.aggregators.iter_mut(),
-            index,
+            RowPosition {
+                shard: self.shard,
+                index,
+            },
             record,
             &self.headers_index,
             None,
@@ -1425,7 +1439,10 @@ impl AggregationProgram {
         run_with_record_on_aggregators(
             &self.planner,
             self.aggregators.iter_mut(),
-            row_index,
+            RowPosition {
+                shard: self.shard,
+                index: row_index,
+            },
             record,
             &self.headers_index,
             Some(col_index),
@@ -1463,6 +1480,7 @@ pub struct GroupAggregationProgram<K> {
     planner: ConcreteAggregationPlanner,
     groups: MRUIndexMap<K, Vec<CompositeAggregator>>,
     headers_index: HeadersIndex,
+    shard: usize,
 }
 
 impl<K: Eq + Hash> GroupAggregationProgram<K> {
@@ -1479,7 +1497,14 @@ impl<K: Eq + Hash> GroupAggregationProgram<K> {
             planner,
             groups: new_mru_index_map(),
             headers_index,
+            shard: 0,
         })
+    }
+
+    /// Set the position of the processed rows' shard relative to the other
+    /// programs this one will be merged with.
+    pub fn set_shard(&mut self, shard: usize) {
+        self.shard = shard;
     }
 
     pub fn merge(&mut self, other: Self) {
@@ -1514,7 +1539,10 @@ impl<K: Eq + Hash> GroupAggregationProgram<K> {
         run_with_record_on_aggregators(
             &self.planner,
             aggregators.iter_mut(),
-            index,
+            RowPosition {
+                shard: self.shard,
+                index,
+            },
             record,
             &self.headers_index,
             None,
@@ -1538,7 +1566,10 @@ impl<K: Eq + Hash> GroupAggregationProgram<K> {
             run_with_record_on_aggregators(
                 &self.planner,
                 aggregators.iter_mut(),
-                row_index,
+                RowPosition {
+                    shard: self.shard,
+                    index: row_index,
+                },
                 record,
                 &self.headers_index,
                 Some(col_index),
@@ -1659,7 +1690,7 @@ impl PivotAggregationProgram {
         run_with_record_on_aggregators(
             planner,
             once(aggregator),
-            index,
+            RowPosition { shard: 0, index },
             record,
             &self.headers_index,
             None,
@@ -1762,7 +1793,10 @@ impl GroupAlongColumnsAggregationProgram {
             run_with_record_on_aggregators(
                 &self.planner,
                 once(aggregator),
-                row_index,
+                RowPosition {
+                    shard: 0,
+                    index: row_index,
+                },
                 record,
                 &self.headers_index,
                 Some(col_index),

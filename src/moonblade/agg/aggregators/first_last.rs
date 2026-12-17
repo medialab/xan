@@ -1,3 +1,4 @@
+use super::RowPosition;
 use crate::moonblade::types::DynamicValue;
 
 // NOTE: I am splitting first and last because first can be more efficient
@@ -5,7 +6,7 @@ use crate::moonblade::types::DynamicValue;
 // is mostly arbitrary
 #[derive(Debug, Clone)]
 pub struct First {
-    item: Option<(usize, DynamicValue)>,
+    item: Option<(RowPosition, DynamicValue)>,
 }
 
 impl First {
@@ -17,9 +18,9 @@ impl First {
         self.item = None;
     }
 
-    pub fn add(&mut self, index: usize, next_value: &DynamicValue) {
+    pub fn add(&mut self, position: RowPosition, next_value: &DynamicValue) {
         if self.item.is_none() {
-            self.item = Some((index, next_value.clone()));
+            self.item = Some((position, next_value.clone()));
         }
     }
 
@@ -43,7 +44,7 @@ impl First {
 
 #[derive(Debug, Clone)]
 pub struct Last {
-    item: Option<(usize, DynamicValue)>,
+    item: Option<(RowPosition, DynamicValue)>,
 }
 
 impl Last {
@@ -55,8 +56,8 @@ impl Last {
         self.item = None;
     }
 
-    pub fn add(&mut self, index: usize, next_value: &DynamicValue) {
-        self.item = Some((index, next_value.clone()));
+    pub fn add(&mut self, position: RowPosition, next_value: &DynamicValue) {
+        self.item = Some((position, next_value.clone()));
     }
 
     pub fn last(&self) -> Option<DynamicValue> {
