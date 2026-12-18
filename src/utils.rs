@@ -457,19 +457,6 @@ impl ColorOrStyles {
         Self::Styles(Styles::Dimmed)
     }
 
-    pub fn highlightable_color(&self) -> Option<Cow<'static, str>> {
-        match self {
-            Self::Color(color) => {
-                if color != &Color::Red {
-                    Some(color.to_fg_str())
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        }
-    }
-
     pub fn colorize(&self, string: &str) -> ColoredString {
         match self {
             Self::Color(color) => string.color(*color),

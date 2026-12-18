@@ -69,11 +69,9 @@ coloring options:
 
 highlighting options:
     -r, --highlight-regex <pat>  Highlight parts of cells matching given regex pattern.
-                                 Will not work with -R/--rainbow.
     -i, --ignore-case            If given, pattern given to -r/--highlight-regex will be case-insensitive.
     -H, --highlight              Highlight text wrapped in some xml tag (`<em>`, by default).
                                  See --highlight-tag to customize highlighted xml tag name.
-                                 Will not work with -R/--rainbow.
     --highlight-tag <name>       Change the xml tag name used for -H/--highlight. Ignored if -H not given.
                                  [default: em]
 
@@ -125,14 +123,6 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     if args.flag_highlight && args.flag_highlight_regex.is_some() {
         Err("-r/--highlight-regex does not work with -H/--highlight!")?;
-    }
-
-    if args.flag_rainbow && args.flag_highlight_regex.is_some() {
-        Err("-R/--rainbow does not work with -r/--highlight-regex!")?;
-    }
-
-    if args.flag_rainbow && args.flag_highlight {
-        Err("-R/--rainbow does not work with -H/--highlight!")?;
     }
 
     if args.flag_grid_cols.is_some() {
@@ -284,23 +274,22 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             cell.to_string()
         };
 
-        let mut cell = match (cell_colorizer.highlightable_color(), &highlight_pattern) {
-            (Some(fg), Some(pattern)) => pattern
+        let mut cell = if let Some(pattern) = &highlight_pattern {
+            pattern
                 .replace_all(&cell, |caps: &Captures| {
                     let content = if args.flag_highlight {
                         &caps[1]
                     } else {
                         &caps[0]
                     };
-                    let mut r = String::from("\x1b[0;1;31m");
+                    let mut r = String::from("\x1b[7m");
                     r.push_str(content);
-                    r.push_str("\x1b[0;");
-                    r.push_str(&fg);
-                    r.push('m');
+                    r.push_str("\x1b[27m");
                     r
                 })
-                .into_owned(),
-            _ => cell,
+                .into_owned()
+        } else {
+            cell
         };
 
         if !args.flag_condense {

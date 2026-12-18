@@ -58,11 +58,9 @@ coloring options:
 
 highlighting options:
     -r, --highlight-regex <pat>  Highlight parts of cells matching given regex pattern.
-                                 Will not work with -R/--rainbow.
     -i, --ignore-case            If given, pattern given to -r/--highlight-regex will be case-insensitive.
     -H, --highlight              Highlight text wrapped in some xml tag (`<em>`, by default).
                                  See --highlight-tag to customize highlighted xml tag name.
-                                 Will not work with -R/--rainbow.
     --highlight-tag <name>       Change the xml tag name used for -H/--highlight. Ignored if -H not given.
                                  [default: em]
 

@@ -102,6 +102,7 @@ The **laminated** update.
 * `xan headers` will now also report common headers when file diverge.
 * Friendlier consistent group ordering across commands.
 * Lighter grid for `xan plot -G`.
+* `xan flatten` highlight is now able to work with numbers and `-R/--rainbow`.
 
 ## 0.61.0
 
