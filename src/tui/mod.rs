@@ -7,4 +7,4 @@ mod view_infos;
 
 pub use style::FrameTheme;
 pub use utils::print_ratatui_frame_to_stdout;
-pub use view_app::ViewApp;
+pub use view_app::{ViewApp, ViewAppOptions};

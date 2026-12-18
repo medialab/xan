@@ -13,7 +13,7 @@ use crate::config::{Config, Delimiter};
 use crate::read::LeakySponge;
 use crate::utils::{self, ColorMode, DataType};
 
-use crate::tui::{FrameTheme, ViewApp};
+use crate::tui::{FrameTheme, ViewApp, ViewAppOptions};
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 pub enum ComplexToggle {
@@ -865,17 +865,19 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     if args.flag_tui {
         let mut terminal = ratatui::init();
 
-        let result = ViewApp::new(
-            name.to_string(),
+        let view_app_options = ViewAppOptions {
+            name: name.to_string(),
             headers,
-            records,
-            displayed_columns.left,
-            all_records_buffered,
-            args.flag_hide_headers,
-            args.flag_hide_index,
-            theme.tui_frame(args.flag_frame_intensity),
-        )
-        .run(&mut terminal);
+            rows: records,
+            cols: displayed_columns.left,
+            all_records_shown: all_records_buffered,
+            hide_headers: args.flag_hide_headers,
+            hide_index: args.flag_hide_index,
+            hide_info: args.flag_hide_info,
+            frame_theme: theme.tui_frame(args.flag_frame_intensity),
+        };
+
+        let result = ViewApp::new(view_app_options).run(&mut terminal);
 
         ratatui::restore();
 

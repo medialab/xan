@@ -14,30 +14,45 @@ use crate::cmd::view::DisplayedColumn;
 use crate::tui::{FrameTheme, scroll_table::ScrollTable, view_infos::ViewInfo};
 use crate::utils::DataType;
 
+pub struct ViewAppOptions {
+    pub name: String,
+    pub headers: StringRecord,
+    pub rows: Vec<(StringRecord, Vec<DataType>)>,
+    pub cols: Vec<DisplayedColumn>,
+    pub all_records_shown: bool,
+    pub hide_headers: bool,
+    pub hide_index: bool,
+    pub hide_info: bool,
+    pub frame_theme: FrameTheme,
+}
+
 #[derive(Debug)]
 pub struct ViewApp {
     name: String,
     scroll_table: ScrollTable,
     show_info: bool,
-    all_records: bool,
+    all_records_shown: bool,
     hide_index: bool,
+    hide_info: bool,
     quit: bool,
 }
 
 impl ViewApp {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        name: String,
-        headers: StringRecord,
-        mut rows: Vec<(StringRecord, Vec<DataType>)>,
-        cols: Vec<DisplayedColumn>,
-        all_records: bool,
-        hide_headers: bool,
-        hide_index: bool,
-        frame: FrameTheme,
-    ) -> Self {
+    pub fn new(options: ViewAppOptions) -> Self {
+        let ViewAppOptions {
+            name,
+            headers,
+            mut rows,
+            cols,
+            all_records_shown,
+            hide_headers,
+            hide_index,
+            hide_info,
+            frame_theme,
+        } = options;
+
         if let Some(row) = rows.first()
-            && !all_records
+            && !all_records_shown
         {
             let n_cols = row.1.len();
             rows.push((
@@ -46,20 +61,28 @@ impl ViewApp {
             ));
         }
 
-        let scroll_table = ScrollTable::new(headers, rows, cols, frame, hide_headers, all_records);
+        let scroll_table = ScrollTable::new(
+            headers,
+            rows,
+            cols,
+            frame_theme,
+            hide_headers,
+            all_records_shown,
+        );
 
         Self {
             name,
             scroll_table,
             show_info: false,
-            all_records,
+            all_records_shown,
             hide_index,
+            hide_info,
             quit: false,
         }
     }
 
     pub fn n_rows(&self) -> usize {
-        if self.all_records {
+        if self.all_records_shown {
             self.scroll_table.n_rows()
         } else {
             // last row = "..."
@@ -77,7 +100,15 @@ impl ViewApp {
             self.n_cols().to_string().cyan(),
             " cols from ".into(),
             self.n_rows().to_string().cyan(),
-            format!("{} rows of ", if !self.all_records { " first" } else { "" }).into(),
+            format!(
+                "{} rows of ",
+                if !self.all_records_shown {
+                    " first"
+                } else {
+                    ""
+                }
+            )
+            .into(),
             self.name.as_str().dim(),
         ])
     }
@@ -164,7 +195,7 @@ impl ViewApp {
 
     fn draw(&mut self, frame: &mut Frame) {
         let [title, main, footer] = Layout::vertical([
-            Constraint::Length(1),
+            Constraint::Length(if self.hide_info { 0 } else { 1 }),
             Constraint::Min(3),
             Constraint::Length(1),
         ])
