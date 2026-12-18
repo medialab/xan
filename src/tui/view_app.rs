@@ -167,8 +167,20 @@ impl ViewApp {
 
     fn handle_key(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => self.quit = true,
+
+            KeyCode::Right if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.scroll_table.scroll_to_right()
+            }
+            KeyCode::Left if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.scroll_table.scroll_to_left();
+            }
+            KeyCode::Up if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.scroll_table.scroll_to_top()
+            }
+            KeyCode::Down if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.scroll_table.scroll_to_bottom();
+            }
 
             KeyCode::Down => self.scroll_table.select_next_row(),
             KeyCode::Up => self.scroll_table.select_previous_row(),
@@ -188,6 +200,8 @@ impl ViewApp {
 
             KeyCode::Char('f') => self.scroll_table.toggle_freeze(),
             KeyCode::Char('i') => self.show_info = !self.show_info,
+
+            KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
 
             _ => {}
         }

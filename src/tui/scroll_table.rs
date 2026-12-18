@@ -421,6 +421,14 @@ impl ScrollTable {
         self.scroll_state.scroll_to_bottom();
     }
 
+    pub fn scroll_to_left(&mut self) {
+        self.select_col(0);
+    }
+
+    pub fn scroll_to_right(&mut self) {
+        self.select_col(self.n_cols().saturating_sub(1));
+    }
+
     // ---------------------------------------------------------------------------------
 
     pub fn toggle_freeze(&mut self) {
