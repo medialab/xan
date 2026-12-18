@@ -1003,6 +1003,7 @@ spark -T/--time options:
     --count                 Count rows falling into a same temporal bucket instead of
                             relying on a numerical column.
     --sort                  Sort given time series by starting point.
+    --hide-x-axis           Whether to hide the time axis.
     -A, --aggregate <mode>  How to aggregate values falling into a same bucket when discretizing
                             a temporal x axis, e.g. when using the -T/--time flag.
                             Can be one of "sum" or "mean". Defaults to "sum" when --count
@@ -1045,6 +1046,7 @@ struct Args {
     flag_time: Option<Selector>,
     flag_aggregate: Option<Aggregation>,
     flag_count: bool,
+    flag_hide_x_axis: bool,
     flag_share_scale: bool,
     flag_striped: bool,
     flag_rainbow: bool,
@@ -1074,6 +1076,7 @@ impl Args {
         if self.flag_hide_all {
             self.flag_hide_names = true;
             self.flag_hide_legend = true;
+            self.flag_hide_x_axis = true;
         }
     }
 
@@ -1813,9 +1816,11 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 );
             }
 
-            if let Some(ticks) = &temporal_ticks_opt {
-                if matches!(args.flag_repeat_x_axis, RepeatMode::Yes) || i == pool.len() - 1 {
-                    sparkline_renderer.render_temporal_axis(name_padding.len(), chunk.len(), ticks);
+            if !args.flag_hide_x_axis {
+                if let Some(ticks) = &temporal_ticks_opt {
+                    if matches!(args.flag_repeat_x_axis, RepeatMode::Yes) || i == pool.len() - 1 {
+                        sparkline_renderer.render_temporal_axis(name_padding.len(), chunk.len(), ticks);
+                    }
                 }
             }
 
