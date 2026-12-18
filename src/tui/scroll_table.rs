@@ -207,8 +207,6 @@ impl ScrollTable {
         off_y + self.n_rows_view()
     }
 
-    // ---------------------------------------------------------------------------------
-
     pub fn offset(&self) -> Position {
         self.scroll_state.offset()
     }
@@ -232,8 +230,6 @@ impl ScrollTable {
         self.set_offset_x(x);
     }
 
-    // ---------------------------------------------------------------------------------
-
     fn selected_scroll_col(&self) -> usize {
         self.table_state.selected_column().unwrap_or(0)
     }
@@ -246,8 +242,6 @@ impl ScrollTable {
         let last: usize = self.n_cols().saturating_sub(1);
         self.table_state.select_column(Some(s.min(last)));
     }
-
-    // ---------------------------------------------------------------------------------
 
     pub fn next_col_idx(&self, off_x: u16) -> usize {
         self.cum_sum
@@ -314,8 +308,6 @@ impl ScrollTable {
         self.select_col(s);
     }
 
-    // ---------------------------------------------------------------------------------
-
     pub fn scroll_right(&mut self) {
         self.scroll_state.scroll_right();
         self.clamp_selection_to_view();
@@ -367,8 +359,6 @@ impl ScrollTable {
             self.ensure_col_visible(selected - 1);
         }
     }
-
-    // ---------------------------------------------------------------------------------
 
     pub fn select_previous_row(&mut self) {
         // safe: usize cannot be negative
@@ -429,8 +419,6 @@ impl ScrollTable {
         self.select_col(self.n_cols().saturating_sub(1));
     }
 
-    // ---------------------------------------------------------------------------------
-
     pub fn toggle_freeze(&mut self) {
         if self.cols.len() < 2 {
             return;
@@ -468,6 +456,32 @@ impl ScrollTable {
             self.frozen_step().min(u16::MAX as usize) as u16
         } else {
             0
+        }
+    }
+
+    fn draw_col_delimiters(&self, buf: &mut Buffer, area: Rect) {
+        for x in self.delimiter_positions() {
+            if x < area.left() || x >= area.right() {
+                continue;
+            }
+            for y in area.top()..area.bottom() {
+                buf[(x, y)]
+                    .set_char(self.frame.vertical)
+                    .set_style(self.frame.style);
+            }
+        }
+    }
+
+    fn draw_header_ruler(&self, buf: &mut Buffer, area: Rect) {
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                buf[(x, y)]
+                    .set_char(self.frame.horizontal)
+                    .set_style(self.frame.style);
+            }
+            for x in self.delimiter_positions() {
+                buf[(x, y)].set_char(self.frame.cross);
+            }
         }
     }
 
@@ -536,6 +550,7 @@ impl ScrollTable {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_table_edges(
         &self,
         buf: &mut Buffer,
@@ -715,7 +730,7 @@ impl ScrollTable {
 
         body.render_stateful_widget(body_table, body.area(), &mut self.table_state);
         let body_inner = body.area();
-        draw_col_delimiters(body.buf_mut(), self, body_inner);
+        self.draw_col_delimiters(body.buf_mut(), body_inner);
         frame.render_stateful_widget(body, body_area, &mut self.scroll_state);
 
         let off = self.scroll_state.offset(); // after ScrollView's clamp
@@ -734,7 +749,7 @@ impl ScrollTable {
             .highlight_spacing(HighlightSpacing::Always);
             header.render_widget(header_table, header.area());
             let header_inner = header.area();
-            draw_col_delimiters(header.buf_mut(), self, header_inner);
+            self.draw_col_delimiters(header.buf_mut(), header_inner);
 
             let header_area = Rect {
                 width: header_area.width.saturating_sub(1),
@@ -748,7 +763,7 @@ impl ScrollTable {
             let mut ruler = ScrollView::new(Size::new(self.body_size.width, 1))
                 .scrollbars_visibility(ScrollbarVisibility::Never);
             let ruler_inner = ruler.area();
-            draw_header_ruler(ruler.buf_mut(), self, ruler_inner);
+            self.draw_header_ruler(ruler.buf_mut(), ruler_inner);
             let ruler_area = Rect {
                 width: ruler_area.width.saturating_sub(1),
                 ..ruler_area
@@ -844,32 +859,6 @@ fn headers_from_parts<'a>(
             .map(|&index| table.cols[index].allowed_width() as u16),
     )
     .style(*style)
-}
-
-fn draw_col_delimiters(buf: &mut Buffer, table: &ScrollTable, area: Rect) {
-    for x in table.delimiter_positions() {
-        if x < area.left() || x >= area.right() {
-            continue;
-        }
-        for y in area.top()..area.bottom() {
-            buf[(x, y)]
-                .set_char(table.frame.vertical)
-                .set_style(table.frame.style);
-        }
-    }
-}
-
-fn draw_header_ruler(buf: &mut Buffer, table: &ScrollTable, area: Rect) {
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            buf[(x, y)]
-                .set_char(table.frame.horizontal)
-                .set_style(table.frame.style);
-        }
-        for x in table.delimiter_positions() {
-            buf[(x, y)].set_char(table.frame.cross);
-        }
-    }
 }
 
 /// Edges closing the table on the right (x) and at the bottom (y) when it
