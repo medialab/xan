@@ -82,6 +82,7 @@ The **laminated** update.
 * Fixing `xan split -c & --segments`.
 * Fixing `xan p top -T/--ties`.
 * Fixing `xan spark --hide-legend` relation to `-C/--cram`, `-N/--show-numbers` & `-P/--show-percentages`.
+* Fixing `xan spark -c/--category & -T/--time` wrt `-m/--min` & `-M/--max`.
 
 *Performance*
 

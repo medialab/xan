@@ -600,24 +600,26 @@ impl Series {
     }
 
     #[inline]
-    fn push(&mut self, x: f64) {
+    fn push(&mut self, x: f64) -> bool {
         if self.extent_builder.process(x) {
             self.numbers.push(x);
+            true
+        } else {
+            false
         }
     }
 
     #[inline]
-    fn try_push_float(&mut self, scale_type: ScaleType, x: f64) -> CliResult<()> {
+    fn try_push_float(&mut self, scale_type: ScaleType, x: f64) -> CliResult<bool> {
         if x != 0.0 && !scale_type.accepts(x) {
             Err(format!("given --scale encountered an illegal value ({x})!"))?;
         }
 
-        self.push(x);
-        Ok(())
+        Ok(self.push(x))
     }
 
     #[inline]
-    fn try_push_cell(&mut self, scale_type: ScaleType, cell: &[u8]) -> CliResult<()> {
+    fn try_push_cell(&mut self, scale_type: ScaleType, cell: &[u8]) -> CliResult<bool> {
         let x = fast_float::parse(cell)?;
         self.try_push_float(scale_type, x)
     }
@@ -1259,11 +1261,15 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
             let series = series_map.insert_with(group, || args.new_series(None));
 
-            if let Some(sel) = &sel_opt {
-                series.try_push_cell(args.flag_scale, &record[sel[0]])?;
+            let pushed = if let Some(sel) = &sel_opt {
+                series.try_push_cell(args.flag_scale, &record[sel[0]])?
             } else {
                 debug_assert!(args.flag_count);
-                series.try_push_float(args.flag_scale, 1.0)?;
+                series.try_push_float(args.flag_scale, 1.0)?
+            };
+
+            if !pushed {
+                continue;
             }
 
             if let Some((category_column_index, color_map)) = categories_opt.as_mut() {
@@ -1341,7 +1347,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     for (i, cell) in sel.select(&record).enumerate() {
                         let series = &mut pool[i].1;
 
-                        series.try_push_cell(args.flag_scale, cell)?;
+                        if !series.try_push_cell(args.flag_scale, cell)? {
+                            continue;
+                        }
 
                         if let Some(category) = category_opt {
                             series.push_category(category);
@@ -1355,7 +1363,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     debug_assert!(args.flag_count);
                     let series = &mut pool[0].1;
 
-                    series.try_push_float(args.flag_scale, 1.0)?;
+                    if !series.try_push_float(args.flag_scale, 1.0)? {
+                        continue;
+                    }
 
                     if let Some(category) = category_opt {
                         series.push_category(category);
