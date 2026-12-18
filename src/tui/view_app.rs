@@ -11,7 +11,7 @@ use simd_csv::StringRecord;
 
 use crate::CliResult;
 use crate::cmd::view::DisplayedColumn;
-use crate::tui::{CLASSIC_VIEWSTYLE, FrameTheme, scroll_table::ScrollTable, view_infos::ViewInfo};
+use crate::tui::{FrameTheme, scroll_table::ScrollTable, view_infos::ViewInfo};
 use crate::utils::DataType;
 
 #[derive(Debug)]
@@ -46,15 +46,7 @@ impl ViewApp {
             ));
         }
 
-        let scroll_table = ScrollTable::new(
-            headers,
-            rows,
-            cols,
-            &CLASSIC_VIEWSTYLE.scroll_table,
-            frame,
-            hide_headers,
-            all_records,
-        );
+        let scroll_table = ScrollTable::new(headers, rows, cols, frame, hide_headers, all_records);
 
         Self {
             name,

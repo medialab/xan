@@ -10,8 +10,9 @@ use simd_csv::StringRecord;
 
 use crate::cmd::view::DisplayedColumn;
 use crate::tui::{
-    BasicTableStyle, FrameTheme, ScrollTableStyle,
+    FrameTheme,
     scroll_view::{ScrollView, ScrollViewState, ScrollbarVisibility},
+    style::{BasicTableStyle, CLASSIC_SCROLLTABLE_STYLE},
 };
 use crate::utils::{ColorOrStyles, DataType};
 
@@ -26,7 +27,6 @@ pub struct ScrollTable {
     body_size: Size,
     viewport: Size,
     frozen: Option<usize>,
-    style: &'static ScrollTableStyle,
     frame: FrameTheme,
     hide_headers: bool,
     all_records: bool,
@@ -37,7 +37,6 @@ impl ScrollTable {
         headers: StringRecord,
         rows: Vec<(StringRecord, Vec<DataType>)>,
         cols: Vec<DisplayedColumn>,
-        style: &'static ScrollTableStyle,
         frame: FrameTheme,
         hide_headers: bool,
         all_records: bool,
@@ -52,18 +51,16 @@ impl ScrollTable {
             scroll_state: ScrollViewState::new(),
             body_size,
             viewport: Size::new(0, 0),
-            style,
             frame,
             frozen: None,
             hide_headers,
             all_records,
         };
-        table.update_cum_sum();
-        table.update_body_width();
+        table.recompute_layout();
         table
     }
 
-    pub fn update_body_width(&mut self) -> u16 {
+    fn update_body_width(&mut self) -> u16 {
         let n = self.n_cols();
         let widths: usize = (0..n).map(|s| self.scroll_width(s)).sum();
         // each column is surrounded by `padding` and separated by a delimiter
@@ -72,7 +69,7 @@ impl ScrollTable {
         self.body_size.width
     }
 
-    pub fn update_cum_sum(&mut self) {
+    fn update_cum_sum(&mut self) {
         let mut sum = 0_usize;
         self.cum_sum = (0..self.n_cols())
             .map(|s| {
@@ -81,6 +78,11 @@ impl ScrollTable {
                 start
             })
             .collect();
+    }
+
+    fn recompute_layout(&mut self) {
+        self.update_cum_sum();
+        self.update_body_width();
     }
 
     fn col_spacing(&self) -> usize {
@@ -436,8 +438,7 @@ impl ScrollTable {
 
     fn apply_frozen(&mut self, new_frozen: Option<usize>, focus: usize) {
         self.frozen = new_frozen;
-        self.update_cum_sum();
-        self.update_body_width();
+        self.recompute_layout();
 
         let selected = match new_frozen {
             Some(f) if focus > f => focus - 1,
@@ -460,6 +461,200 @@ impl ScrollTable {
         } else {
             0
         }
+    }
+
+    fn draw_junctions(
+        &self,
+        buf: &mut Buffer,
+        outer: Rect,
+        left: Rect,
+        right: Rect,
+        off_x: u16,
+        edges: TableEdges,
+    ) {
+        let ruler_y = (self.hr_height() > 0).then_some(right.top() + self.header_height());
+        // last column of `right` is taken by the vertical scrollbar
+        let right_end = right.right().saturating_sub(1);
+        let separator_x = self.frozen().map(|_| left.right().saturating_sub(1));
+
+        if self.frame.external_borders {
+            // scrollable column delimiters reach the top border, and the bottom
+            // one unless the horizontal scrollbar or the table's bottom edge
+            // sits between them
+            let reach_bottom = !edges.hscroll && edges.y.is_none();
+            let bottom_y = outer.bottom().saturating_sub(1);
+            for d in self.delimiter_positions() {
+                if d < off_x {
+                    continue;
+                }
+                let x = right.x.saturating_add(d - off_x);
+                if x >= right_end {
+                    break;
+                }
+                buf[(x, outer.top())].set_char(self.frame.tee_down);
+                if reach_bottom {
+                    buf[(x, bottom_y)].set_char(self.frame.tee_up);
+                }
+            }
+
+            // frozen separator spans the whole height
+            if let Some(x) = separator_x {
+                buf[(x, outer.top())].set_char(self.frame.separator_tee_down);
+                buf[(x, outer.bottom().saturating_sub(1))].set_char(self.frame.separator_tee_up);
+            }
+
+            if let Some(y) = ruler_y {
+                buf[(outer.left(), y)].set_char(self.frame.tee_right);
+                // extend the ruler up to the right border (past the last column
+                // and above the vertical scrollbar), or up to the table's right
+                // edge when it does not fill the available width
+                let end = edges.x.unwrap_or(right.right());
+                for x in right.left()..end {
+                    if let Some(cell) = buf.cell_mut((x, y))
+                        && cell.symbol() == " "
+                    {
+                        cell.set_char(self.frame.horizontal)
+                            .set_style(self.frame.style);
+                    }
+                }
+                if edges.x.is_none() {
+                    buf[(outer.right().saturating_sub(1), y)].set_char(self.frame.tee_left);
+                }
+            }
+        }
+
+        if let (Some(x), Some(y)) = (separator_x, ruler_y) {
+            buf[(x, y)].set_char(self.frame.separator_cross);
+        }
+    }
+
+    fn draw_table_edges(
+        &self,
+        buf: &mut Buffer,
+        outer: Rect,
+        left: Rect,
+        right: Rect,
+        body_area: Rect,
+        off_x: u16,
+        edges: TableEdges,
+    ) {
+        let ruler_y = (self.hr_height() > 0).then_some(right.top() + self.header_height());
+        let separator_x = self.frozen().map(|_| left.right().saturating_sub(1));
+
+        if let Some(y) = edges.y {
+            let end = edges.x.unwrap_or(right.right().saturating_sub(1));
+            for x in left.left()..end {
+                if let Some(cell) = buf.cell_mut((x, y)) {
+                    cell.set_char(self.frame.horizontal)
+                        .set_style(self.frame.style);
+                }
+            }
+            buf[(outer.left(), y)].set_char(self.frame.tee_right);
+
+            for d in self.delimiter_positions() {
+                if d < off_x {
+                    continue;
+                }
+                let x = right.x.saturating_add(d - off_x);
+                if x >= end {
+                    break;
+                }
+                buf[(x, y)].set_char(self.frame.tee_up);
+            }
+
+            if let Some(x) = separator_x {
+                buf[(x, y)].set_char(self.frame.separator_cross);
+            }
+        }
+
+        if let Some(x) = edges.x {
+            let end = edges
+                .y
+                .unwrap_or(body_area.bottom().saturating_sub(edges.hscroll as u16));
+            for y in right.top()..end {
+                if let Some(cell) = buf.cell_mut((x, y)) {
+                    cell.set_char(self.frame.vertical)
+                        .set_style(self.frame.style);
+                }
+            }
+            buf[(x, outer.top())].set_char(self.frame.tee_down);
+            if edges.y.is_none() && !edges.hscroll {
+                buf[(x, outer.bottom().saturating_sub(1))].set_char(self.frame.tee_up);
+            }
+            if let Some(y) = ruler_y {
+                buf[(x, y)].set_char(self.frame.tee_left);
+            }
+            if let Some(y) = edges.y {
+                // the corner cell is covered by neither line above, so it must
+                // receive the frame style itself
+                if let Some(cell) = buf.cell_mut((x, y)) {
+                    cell.set_char(self.frame.corner_bottom_right)
+                        .set_style(self.frame.style);
+                }
+            }
+        }
+    }
+
+    fn draw_frozen(&self, frame: &mut Frame, frozen: usize, area: Rect, hscroll: bool) {
+        let separator = Block::new()
+            .borders(Borders::RIGHT)
+            .border_type(self.frame.separator_border_type)
+            .border_style(self.frame.style);
+        let left_inner = separator.inner(area);
+        frame.render_widget(separator, area);
+
+        // frozen_step() reserves `padding` on both sides of the column: the left
+        // one is the table's selection column, so that row styles (highlight,
+        // stripes) also cover it
+        let left_padding = " ".repeat(self.frame.padding);
+
+        let [corner, ruler_area, left_column_area] = Layout::vertical([
+            Constraint::Length(self.header_height()),
+            Constraint::Length(self.hr_height()),
+            Constraint::Min(0),
+        ])
+        .areas(left_inner);
+        if self.hr_height() > 0 {
+            let buf = frame.buffer_mut();
+            for x in ruler_area.left()..ruler_area.right() {
+                if let Some(cell) = buf.cell_mut((x, ruler_area.y)) {
+                    cell.set_char(self.frame.horizontal)
+                        .set_style(self.frame.style);
+                }
+            }
+        }
+        if !self.hide_headers {
+            frame.render_widget(
+                headers_from_parts(self, &CLASSIC_SCROLLTABLE_STYLE.frozen.header, &[frozen])
+                    .highlight_symbol(left_padding.as_str())
+                    .highlight_spacing(HighlightSpacing::Always),
+                corner,
+            );
+        }
+
+        // the horizontal scrollbar, if any, takes the last row
+        let left_column_area = Rect {
+            height: left_column_area.height.saturating_sub(hscroll as u16),
+            ..left_column_area
+        };
+        let mut left_column =
+            ScrollView::new(Size::new(self.frozen_step() as u16, self.n_rows() as u16))
+                .scrollbars_visibility(ScrollbarVisibility::Never);
+        let frozen_table = table_from_parts(
+            &self.rows,
+            &self.cols,
+            &CLASSIC_SCROLLTABLE_STYLE.frozen,
+            &[frozen],
+        )
+        .highlight_symbol(left_padding.as_str())
+        .highlight_spacing(HighlightSpacing::Always);
+
+        let mut frozen_row_state = TableState::new().with_selected(self.table_state.selected());
+        left_column.render_stateful_widget(frozen_table, left_column.area(), &mut frozen_row_state);
+
+        let off_y = self.offset().y; // after ScrollView's clamp
+        let mut left_column_state = ScrollViewState::with_offset(Position::new(0, off_y));
+        frame.render_stateful_widget(left_column, left_column_area, &mut left_column_state);
     }
 
     pub fn draw(&mut self, frame: &mut Frame, outer: Rect) {
@@ -498,13 +693,17 @@ impl ScrollTable {
         let mut body =
             ScrollView::new(self.body_size).scrollbars_visibility(ScrollbarVisibility::Automatic);
 
-        let body_table =
-            table_from_parts(&self.rows, &self.cols, &self.style.table, &scrollable_cols)
-                .column_spacing(self.col_spacing() as u16)
-                .highlight_symbol(left_padding.as_str())
-                .highlight_spacing(HighlightSpacing::Always)
-                .column_highlight_style(self.style.body_col_highlight)
-                .cell_highlight_style(self.style.body_cell_highlight);
+        let body_table = table_from_parts(
+            &self.rows,
+            &self.cols,
+            &CLASSIC_SCROLLTABLE_STYLE.table,
+            &scrollable_cols,
+        )
+        .column_spacing(self.col_spacing() as u16)
+        .highlight_symbol(left_padding.as_str())
+        .highlight_spacing(HighlightSpacing::Always)
+        .column_highlight_style(CLASSIC_SCROLLTABLE_STYLE.body_col_highlight)
+        .cell_highlight_style(CLASSIC_SCROLLTABLE_STYLE.body_cell_highlight);
 
         body.render_stateful_widget(body_table, body.area(), &mut self.table_state);
         let body_inner = body.area();
@@ -517,10 +716,14 @@ impl ScrollTable {
             let mut header = ScrollView::new(Size::new(self.body_size.width, 1))
                 .scrollbars_visibility(ScrollbarVisibility::Never);
 
-            let header_table = headers_from_parts(self, &self.style.table.header, &scrollable_cols)
-                .column_spacing(self.col_spacing() as u16)
-                .highlight_symbol(left_padding.as_str())
-                .highlight_spacing(HighlightSpacing::Always);
+            let header_table = headers_from_parts(
+                self,
+                &CLASSIC_SCROLLTABLE_STYLE.table.header,
+                &scrollable_cols,
+            )
+            .column_spacing(self.col_spacing() as u16)
+            .highlight_symbol(left_padding.as_str())
+            .highlight_spacing(HighlightSpacing::Always);
             header.render_widget(header_table, header.area());
             let header_inner = header.area();
             draw_col_delimiters(header.buf_mut(), self, header_inner);
@@ -549,13 +752,12 @@ impl ScrollTable {
         let edges = table_edges(self, right, body_area, off);
 
         if let Some(frozen_col) = self.frozen() {
-            draw_frozen(frame, frozen_col, self, left, edges.hscroll);
+            self.draw_frozen(frame, frozen_col, left, edges.hscroll);
         }
 
-        draw_junctions(frame.buffer_mut(), self, outer, left, right, off.x, edges);
-        draw_table_edges(
+        self.draw_junctions(frame.buffer_mut(), outer, left, right, off.x, edges);
+        self.draw_table_edges(
             frame.buffer_mut(),
-            self,
             outer,
             left,
             right,
@@ -681,7 +883,7 @@ fn horizontal_scrollbars_visible(content: Size, area: Rect) -> bool {
     h_space.signum() == -1
 }
 
-fn table_edges(table: &ScrollTable, right: Rect, body_area: Rect, off: Position) -> TableEdges {
+fn table_edges(table: &ScrollTable, right: Rect, body_area: Rect, offset: Position) -> TableEdges {
     let hscroll = horizontal_scrollbars_visible(table.body_size, body_area);
 
     if !table.frame.external_borders {
@@ -696,212 +898,16 @@ fn table_edges(table: &ScrollTable, right: Rect, body_area: Rect, off: Position)
     let x = (table.n_cols() > 0)
         .then(|| {
             let w = table.body_size.width as usize;
-            right.x as usize + w.saturating_sub(off.x as usize)
+            right.x as usize + w.saturating_sub(offset.x as usize)
         })
         .filter(|&x| x < right_end)
         .map(|x| x as u16);
 
     // last row of `body_area` is taken by the horizontal scrollbar, if any
     let body_bottom = body_area.bottom().saturating_sub(hscroll as u16) as usize;
-    let y = Some(body_area.y as usize + table.n_rows().saturating_sub(off.y as usize))
+    let y = Some(body_area.y as usize + table.n_rows().saturating_sub(offset.y as usize))
         .filter(|&y| y < body_bottom)
         .map(|y| y as u16);
 
     TableEdges { x, y, hscroll }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_table_edges(
-    buf: &mut Buffer,
-    table: &ScrollTable,
-    outer: Rect,
-    left: Rect,
-    right: Rect,
-    body_area: Rect,
-    off_x: u16,
-    edges: TableEdges,
-) {
-    let ruler_y = (table.hr_height() > 0).then_some(right.top() + table.header_height());
-    let separator_x = table.frozen().map(|_| left.right().saturating_sub(1));
-
-    if let Some(y) = edges.y {
-        let end = edges.x.unwrap_or(right.right().saturating_sub(1));
-        for x in left.left()..end {
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.set_char(table.frame.horizontal)
-                    .set_style(table.frame.style);
-            }
-        }
-        buf[(outer.left(), y)].set_char(table.frame.tee_right);
-
-        for d in table.delimiter_positions() {
-            if d < off_x {
-                continue;
-            }
-            let x = right.x.saturating_add(d - off_x);
-            if x >= end {
-                break;
-            }
-            buf[(x, y)].set_char(table.frame.tee_up);
-        }
-
-        if let Some(x) = separator_x {
-            buf[(x, y)].set_char(table.frame.separator_cross);
-        }
-    }
-
-    if let Some(x) = edges.x {
-        let end = edges
-            .y
-            .unwrap_or(body_area.bottom().saturating_sub(edges.hscroll as u16));
-        for y in right.top()..end {
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.set_char(table.frame.vertical)
-                    .set_style(table.frame.style);
-            }
-        }
-        buf[(x, outer.top())].set_char(table.frame.tee_down);
-        if edges.y.is_none() && !edges.hscroll {
-            buf[(x, outer.bottom().saturating_sub(1))].set_char(table.frame.tee_up);
-        }
-        if let Some(y) = ruler_y {
-            buf[(x, y)].set_char(table.frame.tee_left);
-        }
-        if let Some(y) = edges.y {
-            // the corner cell is covered by neither line above, so it must
-            // receive the frame style itself
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.set_char(table.frame.corner_bottom_right)
-                    .set_style(table.frame.style);
-            }
-        }
-    }
-}
-
-fn draw_junctions(
-    buf: &mut Buffer,
-    table: &ScrollTable,
-    outer: Rect,
-    left: Rect,
-    right: Rect,
-    off_x: u16,
-    edges: TableEdges,
-) {
-    let ruler_y = (table.hr_height() > 0).then_some(right.top() + table.header_height());
-    // last column of `right` is taken by the vertical scrollbar
-    let right_end = right.right().saturating_sub(1);
-    let separator_x = table.frozen().map(|_| left.right().saturating_sub(1));
-
-    if table.frame.external_borders {
-        // scrollable column delimiters reach the top border, and the bottom
-        // one unless the horizontal scrollbar or the table's bottom edge
-        // sits between them
-        let reach_bottom = !edges.hscroll && edges.y.is_none();
-        let bottom_y = outer.bottom().saturating_sub(1);
-        for d in table.delimiter_positions() {
-            if d < off_x {
-                continue;
-            }
-            let x = right.x.saturating_add(d - off_x);
-            if x >= right_end {
-                break;
-            }
-            buf[(x, outer.top())].set_char(table.frame.tee_down);
-            if reach_bottom {
-                buf[(x, bottom_y)].set_char(table.frame.tee_up);
-            }
-        }
-
-        // frozen separator spans the whole height
-        if let Some(x) = separator_x {
-            buf[(x, outer.top())].set_char(table.frame.separator_tee_down);
-            buf[(x, outer.bottom().saturating_sub(1))].set_char(table.frame.separator_tee_up);
-        }
-
-        if let Some(y) = ruler_y {
-            buf[(outer.left(), y)].set_char(table.frame.tee_right);
-            // extend the ruler up to the right border (past the last column
-            // and above the vertical scrollbar), or up to the table's right
-            // edge when it does not fill the available width
-            let end = edges.x.unwrap_or(right.right());
-            for x in right.left()..end {
-                if let Some(cell) = buf.cell_mut((x, y))
-                    && cell.symbol() == " "
-                {
-                    cell.set_char(table.frame.horizontal)
-                        .set_style(table.frame.style);
-                }
-            }
-            if edges.x.is_none() {
-                buf[(outer.right().saturating_sub(1), y)].set_char(table.frame.tee_left);
-            }
-        }
-    }
-
-    if let (Some(x), Some(y)) = (separator_x, ruler_y) {
-        buf[(x, y)].set_char(table.frame.separator_cross);
-    }
-}
-
-pub fn draw_frozen(
-    frame: &mut Frame,
-    frozen: usize,
-    table: &ScrollTable,
-    area: Rect,
-    hscroll: bool,
-) {
-    let separator = Block::new()
-        .borders(Borders::RIGHT)
-        .border_type(table.frame.separator_border_type)
-        .border_style(table.frame.style);
-    let left_inner = separator.inner(area);
-    frame.render_widget(separator, area);
-
-    // frozen_step() reserves `padding` on both sides of the column: the left
-    // one is the table's selection column, so that row styles (highlight,
-    // stripes) also cover it
-    let left_padding = " ".repeat(table.frame.padding);
-
-    let [corner, ruler_area, left_column_area] = Layout::vertical([
-        Constraint::Length(table.header_height()),
-        Constraint::Length(table.hr_height()),
-        Constraint::Min(0),
-    ])
-    .areas(left_inner);
-    if table.hr_height() > 0 {
-        let buf = frame.buffer_mut();
-        for x in ruler_area.left()..ruler_area.right() {
-            if let Some(cell) = buf.cell_mut((x, ruler_area.y)) {
-                cell.set_char(table.frame.horizontal)
-                    .set_style(table.frame.style);
-            }
-        }
-    }
-    if !table.hide_headers {
-        frame.render_widget(
-            headers_from_parts(table, &table.style.frozen.header, &[frozen])
-                .highlight_symbol(left_padding.as_str())
-                .highlight_spacing(HighlightSpacing::Always),
-            corner,
-        );
-    }
-
-    // the horizontal scrollbar, if any, takes the last row
-    let left_column_area = Rect {
-        height: left_column_area.height.saturating_sub(hscroll as u16),
-        ..left_column_area
-    };
-    let mut left_column =
-        ScrollView::new(Size::new(table.frozen_step() as u16, table.n_rows() as u16))
-            .scrollbars_visibility(ScrollbarVisibility::Never);
-    let frozen_table = table_from_parts(&table.rows, &table.cols, &table.style.frozen, &[frozen])
-        .highlight_symbol(left_padding.as_str())
-        .highlight_spacing(HighlightSpacing::Always);
-
-    let mut frozen_row_state = TableState::new().with_selected(table.table_state.selected());
-    left_column.render_stateful_widget(frozen_table, left_column.area(), &mut frozen_row_state);
-
-    let off_y = table.offset().y; // after ScrollView's clamp
-    let mut left_column_state = ScrollViewState::with_offset(Position::new(0, off_y));
-    frame.render_stateful_widget(left_column, left_column_area, &mut left_column_state);
 }
