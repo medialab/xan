@@ -57,6 +57,7 @@ The **laminated** update.
 * Adding `xan select --raw` & `xan drop --raw`.
 * Adding `xan view -t/--tui`.
 * Adding `xan hist --hide-labels`.
+* Adding `xan spark -T --hide-x-axis`.
 
 *Fixes*
 

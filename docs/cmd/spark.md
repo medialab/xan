@@ -146,6 +146,7 @@ spark -T/--time options:
     --count                 Count rows falling into a same temporal bucket instead of
                             relying on a numerical column.
     --sort                  Sort given time series by starting point.
+    --hide-x-axis           Whether to hide the time axis.
     -A, --aggregate <mode>  How to aggregate values falling into a same bucket when discretizing
                             a temporal x axis, e.g. when using the -T/--time flag.
                             Can be one of "sum" or "mean". Defaults to "sum" when --count
