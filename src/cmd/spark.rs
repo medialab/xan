@@ -1430,7 +1430,11 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut granularity_opt = None;
 
     if let Some((_, extent)) = &time_opt {
-        let (adjusted_bins, best_unit) = extent.best_discrete_granularity(max_bins)?.unwrap();
+        let Some((adjusted_bins, best_unit)) = extent.best_discrete_granularity(max_bins)? else {
+            return Err(
+                "could not infer a proper granularity for the time series!\nThis usually happens when the unit is too small or only a single point in time is represented.",
+            )?;
+        };
 
         granularity_opt = Some(best_unit);
 
