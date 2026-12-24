@@ -84,6 +84,7 @@ The **laminated** update.
 * Fixing `xan p top -T/--ties`.
 * Fixing `xan spark --hide-legend` relation to `-C/--cram`, `-N/--show-numbers` & `-P/--show-percentages`.
 * Fixing `xan spark -c/--category & -T/--time` wrt `-m/--min` & `-M/--max`.
+* Fixing `front_coding` window function losing characters & panicking on multibyte strings.
 
 *Performance*
 

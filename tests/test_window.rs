@@ -771,3 +771,81 @@ fn window_no_future() {
 
     assert_eq!(got, expected);
 }
+
+#[test]
+fn window_front_coding() {
+    let wrk = Workdir::new("window_front_coding");
+    wrk.create(
+        "words.csv",
+        vec![
+            svec!["word"],
+            svec!["car"],
+            svec!["card"],
+            svec!["cards"],
+            svec!["care"],
+            svec!["care"],
+            svec!["car"],
+            svec!["dog"],
+        ],
+    );
+
+    let mut cmd = wrk.command("window");
+    cmd.arg("front_coding(word) as coded").arg("words.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        svec!["word", "coded"],
+        svec!["car", "0 car"],
+        svec!["card", "3 d"],
+        svec!["cards", "4 s"],
+        svec!["care", "3 e"],
+        svec!["care", "4 "],
+        svec!["car", "3 "],
+        svec!["dog", "0 dog"],
+    ];
+
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn window_front_coding_accents() {
+    let wrk = Workdir::new("window_front_coding_accents");
+    wrk.create(
+        "words.csv",
+        vec![svec!["word"], svec!["été"], svec!["étage"], svec!["étage"]],
+    );
+
+    let mut cmd = wrk.command("window");
+    cmd.arg("front_coding(word) as coded").arg("words.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        svec!["word", "coded"],
+        svec!["été", "0 été"],
+        svec!["étage", "2 age"],
+        svec!["étage", "5 "],
+    ];
+
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn window_front_coding_multibyte() {
+    let wrk = Workdir::new("window_front_coding_multibyte");
+    wrk.create(
+        "words.csv",
+        vec![svec!["word"], svec!["日本"], svec!["日中"]],
+    );
+
+    let mut cmd = wrk.command("window");
+    cmd.arg("front_coding(word) as coded").arg("words.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        svec!["word", "coded"],
+        svec!["日本", "0 日本"],
+        svec!["日中", "1 中"],
+    ];
+
+    assert_eq!(got, expected);
+}

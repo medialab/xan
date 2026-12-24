@@ -437,14 +437,11 @@ impl ConcreteWindowAggregation {
                     .map_err(|err| err.anonymous())?
                     .into_owned();
 
-                fn first_mismatch_index(a: &str, b: &str) -> usize {
-                    for (i, (ca, cb)) in a.chars().zip(b.chars()).enumerate() {
-                        if i == b.len() || ca != cb {
-                            return i;
-                        }
-                    }
-
-                    a.len()
+                fn common_prefix_len(a: &str, b: &str) -> usize {
+                    a.chars()
+                        .zip(b.chars())
+                        .take_while(|(ca, cb)| ca == cb)
+                        .count()
                 }
 
                 // TODO: try_into_string
@@ -457,9 +454,13 @@ impl ConcreteWindowAggregation {
                         Ok(result)
                     }
                     Some(last_string) => {
-                        let i = first_mismatch_index(&string, last_string);
+                        let i = common_prefix_len(&string, last_string);
+                        let suffix = string
+                            .char_indices()
+                            .nth(i)
+                            .map_or("", |(start, _)| &string[start..]);
 
-                        let result = DynamicValue::from(format!("{i} ") + &string[i..]);
+                        let result = DynamicValue::from(format!("{i} ") + suffix);
 
                         *last_string_opt = Some(string);
 
