@@ -76,6 +76,42 @@ fn sort_numeric_non_natural() {
 }
 
 #[test]
+fn sort_numeric_multiple_columns() {
+    let wrk = Workdir::new("sort_numeric_multiple_columns");
+    wrk.create(
+        "in.csv",
+        vec![
+            svec!["a", "b"],
+            svec!["2", "1"],
+            svec!["", "10"],
+            svec!["", "9"],
+            svec!["x", "8"],
+            svec!["2", ""],
+        ],
+    );
+
+    // Non-numeric cells are equal, next column must be used
+    let mut cmd = wrk.command("sort");
+    cmd.args(["-N", "-s", "a,b"]).arg("in.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        svec!["a", "b"],
+        svec!["x", "8"],
+        svec!["", "9"],
+        svec!["", "10"],
+        svec!["2", ""],
+        svec!["2", "1"],
+    ];
+    assert_eq!(got, expected);
+
+    // --check must agree
+    let mut cmd = wrk.command("sort");
+    cmd.args(["-N", "-s", "a,b", "--check"]).arg("in.csv");
+    wrk.assert_err(&mut cmd);
+}
+
+#[test]
 fn sort_reverse() {
     let wrk = Workdir::new("sort_reverse");
     wrk.create(

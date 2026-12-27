@@ -570,21 +570,28 @@ where
     }
 }
 
-/// Try parsing `a` and `b` as numbers when ordering
+/// Try parsing `a` and `b` as numbers when ordering. Cells that cannot be parsed
+/// are deemed equal and are ordered before numbers.
 pub fn iter_cmp_num<'a, L, R>(mut a: L, mut b: R) -> cmp::Ordering
 where
     L: Iterator<Item = &'a [u8]>,
     R: Iterator<Item = &'a [u8]>,
 {
     loop {
-        match (next_num(&mut a), next_num(&mut b)) {
+        let ordering = match (a.next(), b.next()) {
             (None, None) => return cmp::Ordering::Equal,
             (None, _) => return cmp::Ordering::Less,
             (_, None) => return cmp::Ordering::Greater,
-            (Some(x), Some(y)) => match compare_num(x, y) {
-                cmp::Ordering::Equal => (),
-                non_eq => return non_eq,
+            (Some(x), Some(y)) => match (parse_num(x), parse_num(y)) {
+                (None, None) => cmp::Ordering::Equal,
+                (None, _) => cmp::Ordering::Less,
+                (_, None) => cmp::Ordering::Greater,
+                (Some(x), Some(y)) => compare_num(x, y),
             },
+        };
+
+        if ordering.is_ne() {
+            return ordering;
         }
     }
 }
@@ -616,11 +623,4 @@ pub fn parse_num(bytes: &[u8]) -> Option<Number> {
     } else {
         None
     }
-}
-
-fn next_num<'a, X>(xs: &mut X) -> Option<Number>
-where
-    X: Iterator<Item = &'a [u8]>,
-{
-    xs.next().and_then(parse_num)
 }

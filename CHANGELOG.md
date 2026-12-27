@@ -80,6 +80,7 @@ The **laminated** update.
 * Fixing moonblade negative string indexing.
 * Commands with `--glob` flag will filter out path given to `-o/--output`.
 * Fixing commands parsing partial dates vs. timestamps.
+* Fixing `xan sort -N`, `xan merge -N` & `xan join -S -N` ignoring next columns after a non-numeric cell.
 * Fixing `xan split -c & --segments`.
 * Fixing `xan p top -T/--ties`.
 * Fixing `xan spark --hide-legend` relation to `-C/--cram`, `-N/--show-numbers` & `-P/--show-percentages`.
