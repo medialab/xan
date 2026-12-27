@@ -948,12 +948,16 @@ impl WindowAggregationProgram {
             )?);
         }
 
-        let record_to_emit = if let Some((_, future_buffer)) = &mut self.future_buffer {
-            let r = future_buffer.pop_front();
+        // NOTE: when using a future buffer, the row being emitted is not the current one
+        let popped = self.future_buffer.as_mut().map(|(_, future_buffer)| {
+            let popped = future_buffer.pop_front().unwrap();
             future_buffer.push_back((row_index, col_index, record.clone(), is_padding));
-            &r.unwrap().2
-        } else {
-            record
+            popped
+        });
+
+        let (row_index_to_emit, col_index_to_emit, record_to_emit) = match &popped {
+            Some((i, c, r, _)) => (*i, *c, r),
+            None => (row_index, col_index, record),
         };
 
         if let Some((past_capacity, past_buffer)) = &mut self.past_buffer {
@@ -961,7 +965,7 @@ impl WindowAggregationProgram {
                 past_buffer.pop_back();
             }
 
-            past_buffer.push_front((row_index, col_index, record_to_emit.clone()));
+            past_buffer.push_front((row_index_to_emit, col_index_to_emit, record_to_emit.clone()));
         }
 
         if self.has_something_to_overwrite() {
