@@ -77,6 +77,7 @@ The **laminated** update.
 * Fixing performance issues when calling a command with a lot of positional arguments (e.g. 10k paths to `xan scrape`).
 * Fixing `xan explode --evaluate --drop-empty` semantics.
 * Fixing `xan bivar` to abide by correct coordinates and flip y axis to fit intuition.
+* Fixing `xan join -S/--sorted` losing rows or panicking when the key is not found at the same position in both files.
 * Fixing `xan join -S/--sorted` ignoring `--strict`.
 * Fixing moonblade negative string indexing.
 * Commands with `--glob` flag will filter out path given to `-o/--output`.

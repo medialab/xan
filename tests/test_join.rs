@@ -920,6 +920,79 @@ fn fuzzy_join_drop_key() {
 }
 
 #[test]
+fn merge_join_key_position() {
+    let wrk = Workdir::new("merge_join_key_position");
+    wrk.create(
+        "people.csv",
+        vec![
+            svec!["name", "city", "id"],
+            svec!["Alice", "Paris", "1"],
+            svec!["Bob", "Lyon", "2"],
+            svec!["Carol", "Paris", "2"],
+            svec!["Dan", "Nantes", "3"],
+        ],
+    );
+    wrk.create(
+        "dept.csv",
+        vec![
+            svec!["id", "dept"],
+            svec!["2", "Marketing"],
+            svec!["2", "Sales"],
+            svec!["3", "Finance"],
+            svec!["4", "Research"],
+        ],
+    );
+
+    let mut cmd = wrk.command("join");
+    cmd.args(["--full", "--sorted"])
+        .args(["id", "people.csv", "id", "dept.csv"]);
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        ["name", "city", "id", "id", "dept"],
+        ["Alice", "Paris", "1", "", ""],
+        ["Bob", "Lyon", "2", "2", "Marketing"],
+        ["Bob", "Lyon", "2", "2", "Sales"],
+        ["Carol", "Paris", "2", "2", "Marketing"],
+        ["Carol", "Paris", "2", "2", "Sales"],
+        ["Dan", "Nantes", "3", "3", "Finance"],
+        ["", "", "", "4", "Research"],
+    ];
+    assert_eq!(got, expected);
+
+    // Files the other way around
+    let mut cmd = wrk.command("join");
+    cmd.arg("--sorted")
+        .args(["id", "dept.csv", "id", "people.csv"]);
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        ["id", "dept", "name", "city"],
+        ["2", "Marketing", "Bob", "Lyon"],
+        ["2", "Marketing", "Carol", "Paris"],
+        ["2", "Sales", "Bob", "Lyon"],
+        ["2", "Sales", "Carol", "Paris"],
+        ["3", "Finance", "Dan", "Nantes"],
+    ];
+    assert_eq!(got, expected);
+
+    // A cell found at the key position of the other file must not match
+    wrk.create(
+        "floors.csv",
+        vec![svec!["id", "floor"], svec!["1", "3"], svec!["2", "1"]],
+    );
+    wrk.create("names.csv", vec![svec!["name", "id"], svec!["Alice", "1"]]);
+
+    let mut cmd = wrk.command("join");
+    cmd.arg("--sorted")
+        .args(["id", "floors.csv", "id", "names.csv"]);
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![["id", "floor", "name"], ["1", "3", "Alice"]];
+    assert_eq!(got, expected);
+}
+
+#[test]
 fn merge_join_strict() {
     let wrk = Workdir::new("merge_join_strict");
     wrk.create(

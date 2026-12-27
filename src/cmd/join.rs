@@ -932,22 +932,35 @@ impl Args {
             &inverted_right_sel.select(&right_headers).collect(),
         )?;
 
-        let cmp = |a: &ByteRecord, b: &ByteRecord| -> Ordering {
-            let a_sel = left_sel.select(a);
-            let b_sel = right_sel.select(b);
+        // NOTE: the key is not necessarily found at the same position in both files, so
+        // records must always be compared using the selection of their own file.
+        let cmp =
+            |a_sel: &Selection, a: &ByteRecord, b_sel: &Selection, b: &ByteRecord| -> Ordering {
+                let ordering = if self.flag_numeric {
+                    iter_cmp_num(a_sel.select(a), b_sel.select(b))
+                } else {
+                    iter_cmp(a_sel.select(a), b_sel.select(b))
+                };
 
-            let ordering = if self.flag_numeric {
-                iter_cmp_num(a_sel, b_sel)
-            } else {
-                iter_cmp(a_sel, b_sel)
-            };
+                let ordering = if self.flag_reverse {
+                    ordering.reverse()
+                } else {
+                    ordering
+                };
 
-            if self.flag_reverse {
-                ordering.reverse()
-            } else {
+                // Without --nulls, an empty key never matches
+                if ordering.is_eq() && !self.flag_nulls {
+                    if is_empty_key(a_sel, a) {
+                        return Ordering::Less;
+                    }
+
+                    if is_empty_key(b_sel, b) {
+                        return Ordering::Greater;
+                    }
+                }
+
                 ordering
-            }
-        };
+            };
 
         // NOTE: --strict only makes sense for inner joins
         let strict = self.flag_strict && self.flag_inner;
@@ -977,28 +990,14 @@ impl Args {
         let mut right_record_opt = right_records.next().transpose()?;
 
         while let (Some(left_record), Some(right_record)) = (&left_record_opt, &right_record_opt) {
-            let ordering = match cmp(left_record, right_record) {
-                // Without --nulls, empty keys never match
-                Ordering::Equal if !self.flag_nulls => {
-                    if is_empty_key(&left_sel, left_record) {
-                        Ordering::Less
-                    } else if is_empty_key(&right_sel, right_record) {
-                        Ordering::Greater
-                    } else {
-                        Ordering::Equal
-                    }
-                }
-                ordering => ordering,
-            };
-
-            match ordering {
+            match cmp(&left_sel, left_record, &right_sel, right_record) {
                 Ordering::Equal => {
                     // Collecting left records
                     left_buffer.clear();
                     left_buffer.push(left_record_opt.take().unwrap());
                     left_record_opt = left_records.next().transpose()?;
 
-                    while matches!(&left_record_opt, Some(next_left_record) if cmp(&left_buffer[0], next_left_record).is_eq())
+                    while matches!(&left_record_opt, Some(next_left_record) if cmp(&left_sel, &left_buffer[0], &left_sel, next_left_record).is_eq())
                     {
                         left_buffer.push(left_record_opt.take().unwrap());
                         left_record_opt = left_records.next().transpose()?;
@@ -1009,7 +1008,7 @@ impl Args {
                     right_buffer.push(right_record_opt.take().unwrap());
                     right_record_opt = right_records.next().transpose()?;
 
-                    while matches!(&right_record_opt, Some(next_right_record) if cmp(&right_buffer[0], next_right_record).is_eq())
+                    while matches!(&right_record_opt, Some(next_right_record) if cmp(&right_sel, &right_buffer[0], &right_sel, next_right_record).is_eq())
                     {
                         if !self.flag_semi && !self.flag_anti {
                             right_buffer.push(right_record_opt.take().unwrap());
