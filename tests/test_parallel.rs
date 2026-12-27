@@ -103,6 +103,32 @@ fn parallel_freq() {
 }
 
 #[test]
+fn parallel_freq_approx() {
+    let wrk = Workdir::new("parallel_freq_approx");
+    let mut rows = vec![svec!["color"]];
+    rows.extend((0..50).map(|_| svec!["blue"]));
+    rows.push(svec!["red"]);
+    wrk.create("data1.csv", rows.clone());
+    wrk.create("data2.csv", rows);
+
+    for algo in ["heavy-keeper", "space-saving"] {
+        let mut cmd = wrk.command("parallel");
+        cmd.arg("freq")
+            .args(["--approx", "--approx-algo", algo])
+            .args(["-l", "1"])
+            .args(["data1.csv", "data2.csv"]);
+
+        let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+        let expected = vec![
+            svec!["field", "value", "count"],
+            svec!["color", "blue", "100"],
+            svec!["color", "<rest>", "2"],
+        ];
+        assert_eq!(got, expected);
+    }
+}
+
+#[test]
 fn parallel_freq_single_file() {
     let wrk = Workdir::new("parallel_freq_single_file");
 

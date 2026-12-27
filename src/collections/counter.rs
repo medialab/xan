@@ -227,7 +227,8 @@ impl<K: Eq + Hash + Send + Ord + Clone> HeavyKeeperCounter<K> {
     }
 
     pub fn merge(&mut self, other: Self) {
-        self.map.merge(&other.map).unwrap()
+        self.map.merge(&other.map).unwrap();
+        self.total += other.total;
     }
 }
 
