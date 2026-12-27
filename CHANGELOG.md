@@ -67,6 +67,12 @@ The **laminated** update.
 * `xan view -p/--pager` is now ignored when stdout is not a terminal, instead of still forcing colors & expanding the table.
 * `xan view -T/--tee` now takes precedence over a `-p/--pager` flag set through `XAN_VIEW_ARGS` instead of erroring.
 * Fixing `xan view` panicking when the terminal reports a size of 0x0 or when `--cols` is very small.
+* Fixing parallel `xan freq` not reporting empty cells as `<empty>` and ignoring them with `-N/--no-extra`.
+* Fixing parallel `xan freq`, `xan stats`, `xan agg`, `xan groupby` & `xan top` with `-n/--no-headers`.
+* Fixing parallel `xan stats --sep`.
+* Fixing parallel `xan count` ignoring `-o/--output` & `-H/--human-readable`.
+* `xan groupby --keep` & `xan stats -R/--report` now error when used with `-p/--parallel` or `-t/--threads`, instead of being ignored.
+* Fixing parallel `xan top -r/--rank` when the file has headers.
 * Fixing `xan cat rows -I/--intersection`.
 * Fixing `xan hist -m sum` with nonlinear scales.
 * Fixing temporal functions when working on zero spans.

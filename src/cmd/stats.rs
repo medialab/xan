@@ -444,7 +444,7 @@ max_length         (default) - Maximum string length
 Stats can be computed in parallel using the -p/--parallel or -t/--threads flags.
 But this cannot work on streams or gzipped files, unless a `.gzi` index (as created
 by `bgzip -i`) can be found beside it. Parallelization is not compatible
-with the -g/--groupby option.
+with the -g/--groupby nor -R/--report options.
 
 Note that the output of the -R/--report can easily be piped into a pager
 thusly (don't forget to force colors):
@@ -556,10 +556,15 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             Err("-p/--parallel or -t/--threads cannot be used with -g/--groupby!")?;
         }
 
+        if args.flag_report {
+            Err("-p/--parallel or -t/--threads cannot be used with -R/--report!")?;
+        }
+
         let mut parallel_args = ParallelArgs::single_file(&args.arg_input, args.flag_threads)?;
 
         parallel_args.cmd_stats = true;
         parallel_args.flag_select = args.flag_select;
+        parallel_args.flag_sep = args.flag_sep;
         parallel_args.flag_all = args.flag_all;
         parallel_args.flag_cardinality = args.flag_cardinality;
         parallel_args.flag_quartiles = args.flag_quartiles;

@@ -153,6 +153,8 @@ parallel freq options:
 
 parallel stats options:
     -s, --select <cols>    Columns for which to build statistics.
+    --sep <char>           Split the cell into multiple values using the
+                           provided separator.
     -A, --all              Shorthand for -cq.
     -c, --cardinality      Show cardinality and modes.
                            This requires storing all CSV data in memory.

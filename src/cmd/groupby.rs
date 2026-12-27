@@ -135,7 +135,7 @@ For a list of available functions, use `xan help functions`.
 Aggregations can be computed in parallel using the -p/--parallel or -t/--threads flags.
 But this cannot work on streams or gzipped files, unless a `.gzi` index (as created
 by `bgzip -i`) can be found beside it. Parallelization is not compatible
-with the -S/--sorted nor -C/--along-cols flags.
+with the -S/--sorted, -C/--along-cols, -M/--along-matrix, -T/--total nor --keep flags.
 
 Usage:
     xan groupby [options] <columns> <expression> [<input>]
@@ -220,6 +220,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
         if args.flag_total.is_some() {
             Err("-p/--parallel or -t/--threads cannot be used with -T/--total!")?;
+        }
+
+        if args.flag_keep.is_some() {
+            Err("-p/--parallel or -t/--threads cannot be used with --keep!")?;
         }
 
         let mut parallel_args = ParallelArgs::single_file(&args.arg_input, args.flag_threads)?;

@@ -1,3 +1,4 @@
+use std::io::{self, Write};
 use std::num::NonZeroUsize;
 
 use numfmt::{Formatter, Precision, Scales};
@@ -87,6 +88,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         let mut parallel_args = ParallelArgs::single_file(&args.arg_input, args.flag_threads)?;
 
         parallel_args.cmd_count = true;
+        parallel_args.human_readable = args.flag_human_readable;
 
         parallel_args.flag_no_headers = args.flag_no_headers;
         parallel_args.flag_output = args.flag_output;
@@ -133,9 +135,14 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         conf.simd_splitter()?.count_records()?
     };
 
-    let mut writer = wconf.io_writer()?;
+    write_count(&mut wconf.io_writer()?, count, args.flag_human_readable)?;
 
-    if args.flag_human_readable {
+    Ok(())
+}
+
+// NOTE: this is also used by `xan parallel count`
+pub fn write_count<W: Write>(writer: &mut W, count: u64, human_readable: bool) -> io::Result<()> {
+    if human_readable {
         if count < 10_000 {
             writeln!(writer, "{}", utils::format_number(count),)?;
         } else {

@@ -110,6 +110,21 @@ struct Args {
     flag_no_limit_we_reach_for_the_sky: bool,
 }
 
+// NOTE: this is also used by `xan parallel freq`
+pub fn coerce_cell(cell: &[u8], no_extra: bool) -> Option<&[u8]> {
+    if !no_extra {
+        if cell.is_empty() {
+            Some(b"<empty>")
+        } else {
+            Some(cell)
+        }
+    } else if cell.is_empty() {
+        None
+    } else {
+        Some(cell)
+    }
+}
+
 impl Args {
     fn resolve(&mut self) {
         if self.flag_all {
@@ -203,20 +218,6 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     } else {
         sel.select(&headers).map(|h| h.to_vec()).collect()
     };
-
-    fn coerce_cell(cell: &[u8], no_extra: bool) -> Option<&[u8]> {
-        if !no_extra {
-            if cell.is_empty() {
-                Some(b"<empty>")
-            } else {
-                Some(cell)
-            }
-        } else if cell.is_empty() {
-            None
-        } else {
-            Some(cell)
-        }
-    }
 
     if let Some(groupby_sel) = groupby_sel_opt {
         let mut groups_to_fields_to_counter: MRUIndexMap<GroupKey, Vec<Counter<ValueKey>>> =

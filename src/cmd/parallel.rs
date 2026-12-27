@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, IsTerminal, Write, stderr, stdout};
+use std::io::{self, IsTerminal, Write, stderr};
 use std::iter::once;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -17,9 +17,11 @@ use colored::{ColoredString, Colorize};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use phylacter::{TopKHeapMapWithTies, cmp::MaybeReverse};
 use rayon::{ThreadPoolBuilder, prelude::*};
-use simd_csv::{ByteRecord, Selector};
+use simd_csv::{ByteRecord, Selection, Selector};
 use tempfile::{NamedTempFile, TempDir, TempPath};
 
+use crate::cmd::count::write_count;
+use crate::cmd::frequency::coerce_cell;
 use crate::cmd::progress::get_progress_style;
 use crate::cmd::top::Value as TopValue;
 use crate::collections::{ApproxCounterAlgorithm, Counter, CounterSpec};
@@ -657,6 +659,8 @@ parallel freq options:
 
 parallel stats options:
     -s, --select <cols>    Columns for which to build statistics.
+    --sep <char>           Split the cell into multiple values using the
+                           provided separator.
     -A, --all              Shorthand for -cq.
     -c, --cardinality      Show cardinality and modes.
                            This requires storing all CSV data in memory.
@@ -757,6 +761,10 @@ pub struct Args {
     flag_replace: bool,
     flag_tmp_dir: Option<String>,
     flag_atomicity: Atomicity,
+
+    // NOTE: only used through `xan count -p`, since -H means something else here
+    #[serde(skip)]
+    pub human_readable: bool,
 }
 
 type BoxedReader = simd_csv::Reader<Box<dyn io::Read + Send>>;
@@ -1210,7 +1218,9 @@ impl Args {
 
             process_manager.succeed();
 
-            writeln!(&mut stdout(), "{}", total_count.into_inner())?;
+            let mut writer = Config::new(&self.flag_output).io_writer()?;
+            write_count(&mut writer, total_count.into_inner(), self.human_readable)?;
+            writer.flush()?;
         }
 
         Ok(())
@@ -1385,6 +1395,14 @@ impl Args {
         Ok(())
     }
 
+    fn selected_field_names(&self, headers: &ByteRecord, sel: &Selection) -> ByteRecord {
+        if self.flag_no_headers {
+            sel.iter().map(|i| i.to_string().into_bytes()).collect()
+        } else {
+            sel.select(headers).collect()
+        }
+    }
+
     fn freq(mut self, inputs: Vec<Input>) -> CliResult<()> {
         if self.flag_all {
             self.flag_limit = 0;
@@ -1413,10 +1431,12 @@ impl Args {
             let mut csv_reader = input_reader.take_simd_zero_copy_reader();
             let headers = input_reader.headers(csv_reader.byte_headers()?);
 
-            let sel = self.flag_select.select(&headers, true)?;
+            let sel = self.flag_select.select(&headers, !self.flag_no_headers)?;
 
-            let mut freq_tables =
-                FrequencyTables::with_capacity(sel.select(&headers).collect(), counter_spec);
+            let mut freq_tables = FrequencyTables::with_capacity(
+                self.selected_field_names(&headers, &sel),
+                counter_spec,
+            );
 
             while let Some(record) = csv_reader.read_byte_record()? {
                 for (counter, cell) in freq_tables
@@ -1425,9 +1445,11 @@ impl Args {
                 {
                     if let Some(sep) = &self.flag_sep {
                         for subcell in cell.split_str(sep) {
-                            counter.add(subcell.to_vec());
+                            if let Some(subcell) = coerce_cell(subcell, self.flag_no_extra) {
+                                counter.add(subcell.to_vec());
+                            }
                         }
-                    } else {
+                    } else if let Some(cell) = coerce_cell(&cell, self.flag_no_extra) {
                         counter.add(cell.to_vec());
                     }
                 }
@@ -1503,15 +1525,23 @@ impl Args {
             let mut csv_reader = input_reader.take_simd_csv_reader();
             let headers = input_reader.headers(csv_reader.byte_headers()?);
 
-            let sel = self.flag_select.select(&headers, true)?;
+            let sel = self.flag_select.select(&headers, !self.flag_no_headers)?;
 
             let mut local_stats =
-                StatsTables::with_capacity(sel.select(&headers).collect(), || self.new_stats());
+                StatsTables::with_capacity(self.selected_field_names(&headers, &sel), || {
+                    self.new_stats()
+                });
             let mut record = ByteRecord::new();
 
             while csv_reader.read_byte_record(&mut record)? {
                 for (cell, stats) in sel.select(&record).zip(local_stats.iter_mut()) {
-                    stats.process(cell);
+                    if let Some(sep) = &self.flag_sep {
+                        for subcell in cell.split_str(sep) {
+                            stats.process(subcell);
+                        }
+                    } else {
+                        stats.process(cell);
+                    }
                 }
 
                 progress_bar.tick();
@@ -1546,8 +1576,11 @@ impl Args {
             let headers = input_reader.headers(csv_reader.byte_headers()?);
 
             let mut record = ByteRecord::new();
-            let mut program =
-                AggregationProgram::parse(self.arg_expr.as_ref().unwrap(), &headers, false)?;
+            let mut program = AggregationProgram::parse(
+                self.arg_expr.as_ref().unwrap(),
+                &headers,
+                self.flag_no_headers,
+            )?;
 
             let mut index: usize = 0;
 
@@ -1593,11 +1626,18 @@ impl Args {
             let mut csv_reader = input_reader.take_simd_csv_reader();
             let headers = input_reader.headers(csv_reader.byte_headers()?);
 
-            let sel = self.arg_group.as_ref().unwrap().select(&headers, true)?;
+            let sel = self
+                .arg_group
+                .as_ref()
+                .unwrap()
+                .select(&headers, !self.flag_no_headers)?;
 
             let mut record = ByteRecord::new();
-            let mut program =
-                GroupAggregationProgram::parse(self.arg_expr.as_ref().unwrap(), &headers, false)?;
+            let mut program = GroupAggregationProgram::parse(
+                self.arg_expr.as_ref().unwrap(),
+                &headers,
+                self.flag_no_headers,
+            )?;
 
             let mut index: usize = 0;
 
@@ -1625,10 +1665,13 @@ impl Args {
         if let Some((group_headers, total_program)) = total_program_mutex.into_inner().unwrap() {
             let mut writer = Config::new(&self.flag_output).simd_writer()?;
             let mut output_record = ByteRecord::new();
-            output_record.extend(&group_headers);
-            output_record.extend(total_program.headers());
 
-            writer.write_record(&output_record)?;
+            if !self.flag_no_headers {
+                output_record.extend(&group_headers);
+                output_record.extend(total_program.headers());
+
+                writer.write_record(&output_record)?;
+            }
 
             for result in total_program.into_byte_records(true) {
                 let (group, values) = result?;
@@ -1824,7 +1867,7 @@ impl Args {
                 .arg_column
                 .as_ref()
                 .unwrap()
-                .select_one(&headers, true)?;
+                .select_one(&headers, !self.flag_no_headers)?;
 
             let mut local_heap =
                 TopKHeapMapWithTies::<MaybeReverse<TopValue, REVERSE>, ByteRecord>::new(
@@ -1860,7 +1903,11 @@ impl Args {
         let mut writer = Config::new(&self.flag_output).simd_writer()?;
 
         if let Some(headers) = headers_opt {
-            writer.write_byte_record(&headers)?;
+            if let Some(name) = &self.flag_rank {
+                writer.write_record(once(name.as_bytes()).chain(headers.iter()))?;
+            } else {
+                writer.write_byte_record(&headers)?;
+            }
         }
 
         for (i, (_, record)) in total_heap.into_sorted_vec().into_iter().enumerate() {
