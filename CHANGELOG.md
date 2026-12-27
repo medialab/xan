@@ -84,6 +84,8 @@ The **laminated** update.
 * Fixing `xan p top -T/--ties`.
 * Fixing `xan spark --hide-legend` relation to `-C/--cram`, `-N/--show-numbers` & `-P/--show-percentages`.
 * Fixing `xan spark -c/--category & -T/--time` wrt `-m/--min` & `-M/--max`.
+* Fixing `xan join --full` dropping rows of the left file having an empty key, and `--strict` not reporting them.
+* Fixing `xan join -S/--sorted` matching empty keys without `--nulls`.
 
 *Performance*
 

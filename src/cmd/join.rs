@@ -78,6 +78,10 @@ fn build_headers(
     headers
 }
 
+fn is_empty_key(sel: &Selection, record: &ByteRecord) -> bool {
+    sel.select(record).all(|c| c.is_empty())
+}
+
 fn get_padding(len: usize) -> ByteRecord {
     (0..len).map(|_| b"").collect()
 }
@@ -122,11 +126,18 @@ impl Index {
         sel: &Selection,
         case_insensitive: bool,
         nulls: bool,
+        keep_empty_keys: bool,
     ) -> CliResult<Self> {
         let mut index = Index::new(case_insensitive, nulls);
 
         for result in reader.byte_records() {
             let record = result?;
+
+            // NOTE: without --nulls, a record with an empty key never matches, so it
+            // is only useful to callers needing to know about unmatched records.
+            if !nulls && !keep_empty_keys && is_empty_key(sel, &record) {
+                continue;
+            }
 
             index.add(sel, record);
         }
@@ -136,10 +147,6 @@ impl Index {
 
     fn add(&mut self, sel: &Selection, record: ByteRecord) {
         let key = get_row_key(sel, &record, self.case_insensitive);
-
-        if !self.nulls && sel.select(&record).all(|c| c.is_empty()) {
-            return;
-        }
 
         self.map.insert(key, IndexNode::new(record));
     }
@@ -155,7 +162,7 @@ impl Index {
     {
         let key = get_row_key(sel, record, self.case_insensitive);
 
-        if !self.nulls && sel.select(record).all(|c| c.is_empty()) {
+        if !self.nulls && is_empty_key(sel, record) {
             return Ok(false);
         }
 
@@ -181,7 +188,7 @@ impl Index {
     {
         let key = get_row_key(sel, record, self.case_insensitive);
 
-        if !self.nulls && sel.select(record).all(|c| c.is_empty()) {
+        if !self.nulls && is_empty_key(sel, record) {
             return Ok(false);
         }
 
@@ -592,7 +599,13 @@ impl Args {
     }
 
     fn index(&self, reader: &mut BoxedReader, sel: &Selection) -> CliResult<Index> {
-        Index::from_csv_reader(reader, sel, self.flag_ignore_case, self.flag_nulls)
+        Index::from_csv_reader(
+            reader,
+            sel,
+            self.flag_ignore_case,
+            self.flag_nulls,
+            self.flag_full || (self.flag_strict && self.flag_inner),
+        )
     }
 
     fn inverted_selections(
@@ -873,7 +886,7 @@ impl Args {
         while right_reader.read_byte_record(&mut right_record)? {
             let key = get_row_key(&right_sel, &right_record, self.flag_ignore_case);
 
-            if !self.flag_nulls && right_sel.select(&right_record).all(|c| c.is_empty()) {
+            if !self.flag_nulls && is_empty_key(&right_sel, &right_record) {
                 continue;
             }
 
@@ -961,7 +974,21 @@ impl Args {
         let mut right_record_opt = right_records.next().transpose()?;
 
         while let (Some(left_record), Some(right_record)) = (&left_record_opt, &right_record_opt) {
-            match cmp(left_record, right_record) {
+            let ordering = match cmp(left_record, right_record) {
+                // Without --nulls, empty keys never match
+                Ordering::Equal if !self.flag_nulls => {
+                    if is_empty_key(&left_sel, left_record) {
+                        Ordering::Less
+                    } else if is_empty_key(&right_sel, right_record) {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Equal
+                    }
+                }
+                ordering => ordering,
+            };
+
+            match ordering {
                 Ordering::Equal => {
                     // Collecting left records
                     left_buffer.clear();

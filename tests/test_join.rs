@@ -1048,3 +1048,101 @@ fn merge_join() {
     let expected = vec![["id", "dept"], ["5", "Engineering"]];
     assert_eq!(got, expected);
 }
+
+#[test]
+fn join_empty_keys() {
+    let wrk = Workdir::new("join_empty_keys");
+    wrk.create(
+        "left.csv",
+        vec![
+            svec!["id", "name"],
+            svec!["", "Alice"],
+            svec!["", "Bob"],
+            svec!["1", "Carol"],
+        ],
+    );
+    wrk.create(
+        "right.csv",
+        vec![
+            svec!["id", "dept"],
+            svec!["", "Marketing"],
+            svec!["1", "Finance"],
+        ],
+    );
+
+    let carol = svec!["1", "Carol", "1", "Finance"];
+    let alice = svec!["", "Alice", "", ""];
+    let bob = svec!["", "Bob", "", ""];
+    let marketing = svec!["", "", "", "Marketing"];
+
+    let tests = [
+        ("--inner", vec![carol.clone()]),
+        ("--left", vec![alice.clone(), bob.clone(), carol.clone()]),
+        ("--right", vec![marketing.clone(), carol.clone()]),
+        ("--full", vec![alice, bob, marketing, carol]),
+        ("--semi", vec![svec!["1", "Carol"]]),
+        ("--anti", vec![svec!["", "Alice"], svec!["", "Bob"]]),
+    ];
+
+    for (mode, mut expected) in tests {
+        for sorted in [false, true] {
+            let mut cmd = wrk.command("join");
+            cmd.arg(mode).args(["-D", "none"]);
+
+            if sorted {
+                cmd.arg("--sorted");
+            }
+
+            cmd.args(["id", "left.csv", "id", "right.csv"]);
+
+            let mut got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+            got.remove(0);
+
+            // Hash & merge joins do not emit unmatched rows in the same order
+            got.sort();
+            expected.sort();
+
+            assert_eq!(got, expected, "{mode} sorted={sorted}");
+        }
+    }
+
+    // With --nulls, empty keys match each other
+    for sorted in [false, true] {
+        let mut cmd = wrk.command("join");
+        cmd.args(["--full", "--nulls"]);
+
+        if sorted {
+            cmd.arg("--sorted");
+        }
+
+        cmd.args(["id", "left.csv", "id", "right.csv"]);
+
+        let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+        let expected = vec![
+            svec!["id", "name", "id", "dept"],
+            svec!["", "Alice", "", "Marketing"],
+            svec!["", "Bob", "", "Marketing"],
+            svec!["1", "Carol", "1", "Finance"],
+        ];
+        assert_eq!(got, expected);
+    }
+}
+
+#[test]
+fn join_strict_empty_keys() {
+    let wrk = Workdir::new("join_strict_empty_keys");
+    wrk.create(
+        "left.csv",
+        vec![svec!["id", "name"], svec!["", "Alice"], svec!["1", "Bob"]],
+    );
+    wrk.create(
+        "right.csv",
+        vec![svec!["id", "dept"], svec!["1", "Finance"]],
+    );
+
+    let mut cmd = wrk.command("join");
+    cmd.arg("--strict")
+        .args(["id", "left.csv", "id", "right.csv"]);
+
+    wrk.assert_err(&mut cmd);
+}
