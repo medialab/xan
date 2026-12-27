@@ -241,3 +241,28 @@ mod stats_header_fields {
     stats_test_headers!(stats_header_field_name, "field", &["a"], "header");
     stats_test_no_headers!(stats_header_no_field_name, "field", &["a"], "0");
 }
+
+#[test]
+fn stats_approx_no_numbers() {
+    let wrk = Workdir::new("stats_approx_no_numbers");
+    wrk.create(
+        "data.csv",
+        vec![svec!["name", "n"], svec!["Alice", "1"], svec!["Bob", "3"]],
+    );
+
+    let mut cmd = wrk.command("stats");
+    cmd.arg("-a").arg("data.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let select = |row: &Vec<String>| {
+        got[0]
+            .iter()
+            .zip(row)
+            .filter(|(h, _)| h.starts_with("approx_"))
+            .map(|(_, v)| v.clone())
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(select(&got[1]), svec!["2", "", "", ""]);
+    assert_eq!(select(&got[2]), svec!["2", "1", "2", "3"]);
+}

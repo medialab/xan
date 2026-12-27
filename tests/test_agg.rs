@@ -643,3 +643,17 @@ fn agg_along_matrix() {
     let expected = vec![svec!["total"], svec!["15"]];
     assert_eq!(got, expected);
 }
+
+#[test]
+fn agg_approx_quantile_no_numbers() {
+    let wrk = Workdir::new("agg_approx_quantile_no_numbers");
+    wrk.create("data.csv", vec![svec!["n", "m"], svec!["", "1"]]);
+
+    let mut cmd = wrk.command("agg");
+    cmd.arg("approx_quantile(n, 0.5) as n, approx_quantile(m, 0.5) as m")
+        .arg("data.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![svec!["n", "m"], svec!["", "1.0"]];
+    assert_eq!(got, expected);
+}

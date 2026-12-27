@@ -185,9 +185,9 @@ impl Stats {
 
         if let Some(mut approx_quantiles) = self.approx_quantiles {
             approx_quantiles.finalize();
-            record.push_field(approx_quantiles.get(0.25).to_string().as_bytes());
-            record.push_field(approx_quantiles.get(0.5).to_string().as_bytes());
-            record.push_field(approx_quantiles.get(0.75).to_string().as_bytes());
+            record.push_field(&map_to_field(approx_quantiles.get(0.25)));
+            record.push_field(&map_to_field(approx_quantiles.get(0.5)));
+            record.push_field(&map_to_field(approx_quantiles.get(0.75)));
         }
 
         if let Some(frequencies) = self.frequencies.as_ref() {

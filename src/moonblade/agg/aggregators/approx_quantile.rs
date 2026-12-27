@@ -49,8 +49,9 @@ impl ApproxQuantiles {
         self.flush();
     }
 
-    pub fn get(&self, q: f64) -> f64 {
-        self.digest.as_ref().unwrap().estimate_quantile(q).unwrap()
+    // NOTE: this returns None if no number was added
+    pub fn get(&self, q: f64) -> Option<f64> {
+        self.digest.as_ref().unwrap().estimate_quantile(q)
     }
 
     pub fn merge(&mut self, other: Self) {
