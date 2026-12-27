@@ -76,6 +76,7 @@ The **laminated** update.
 * Fixing `xan scrape --url-column`.
 * Fixing performance issues when calling a command with a lot of positional arguments (e.g. 10k paths to `xan scrape`).
 * Fixing `xan explode --evaluate --drop-empty` semantics.
+* Fixing row index seen by the `lag` window function when used along with `lead`.
 * Fixing `xan bivar` to abide by correct coordinates and flip y axis to fit intuition.
 * Fixing moonblade negative string indexing.
 * Commands with `--glob` flag will filter out path given to `-o/--output`.

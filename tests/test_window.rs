@@ -194,6 +194,31 @@ fn window_lag_and_lead() {
 }
 
 #[test]
+fn window_lag_row_index() {
+    let wrk = Workdir::new("window_lag_row_index");
+    wrk.create(
+        "numbers.csv",
+        vec![svec!["n"], svec!["5"], svec!["6"], svec!["7"], svec!["8"]],
+    );
+
+    // Adding a lead must not change the row index seen by the lag
+    let mut cmd = wrk.command("window");
+    cmd.arg("lag(row_index()) as lag, lead(row_index(), 2) as lead")
+        .arg("numbers.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        svec!["n", "lag", "lead"],
+        svec!["5", "", "2"],
+        svec!["6", "0", "3"],
+        svec!["7", "1", ""],
+        svec!["8", "2", ""],
+    ];
+
+    assert_eq!(got, expected);
+}
+
+#[test]
 fn window_cumsum() {
     let wrk = Workdir::new("window_cumsum");
     wrk.create(
