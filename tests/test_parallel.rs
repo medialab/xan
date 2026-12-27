@@ -236,6 +236,25 @@ fn parallel_agg() {
 }
 
 #[test]
+fn parallel_agg_approx_cardinality() {
+    let wrk = Workdir::new("parallel_agg_approx_cardinality");
+    let rows = vec![svec!["name"], svec!["john"], svec!["mary"], svec!["lucy"]];
+    wrk.create("data1.csv", rows.clone());
+    wrk.create("data2.csv", rows.clone());
+    wrk.create("data3.csv", rows);
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("agg")
+        .arg("approx_cardinality(name) as count")
+        .args(["data1.csv", "data2.csv", "data3.csv"]);
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+
+    let expected = vec![svec!["count"], svec!["3"]];
+    assert_eq!(got, expected);
+}
+
+#[test]
 fn parallel_groupby() {
     let wrk = Workdir::new("parallel_groupby");
     wrk.create(
