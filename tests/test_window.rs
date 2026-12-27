@@ -161,6 +161,70 @@ fn window_lead() {
 }
 
 #[test]
+fn window_lag_and_lead_default() {
+    let wrk = Workdir::new("window_lag_and_lead_default");
+    wrk.create(
+        "numbers.csv",
+        vec![
+            svec!["g", "n"],
+            svec!["a", "1"],
+            svec!["a", "2"],
+            svec!["a", "3"],
+            svec!["b", "4"],
+        ],
+    );
+
+    // Less rows than the lead
+    let mut cmd = wrk.command("window");
+    cmd.arg("lag(n, 5, -1) as lag, lead(n, 5, -1) as lead")
+        .arg("numbers.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        svec!["g", "n", "lag", "lead"],
+        svec!["a", "1", "-1", "-1"],
+        svec!["a", "2", "-1", "-1"],
+        svec!["a", "3", "-1", "-1"],
+        svec!["b", "4", "-1", "-1"],
+    ];
+
+    assert_eq!(got, expected);
+
+    // Less rows than the lead in a group
+    let mut cmd = wrk.command("window");
+    cmd.args(["-g", "g"])
+        .arg("lag(n, 2, -1) as lag, lead(n, 2, -1) as lead")
+        .arg("numbers.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        svec!["g", "n", "lag", "lead"],
+        svec!["a", "1", "-1", "3"],
+        svec!["a", "2", "-1", "-1"],
+        svec!["a", "3", "1", "-1"],
+        svec!["b", "4", "-1", "-1"],
+    ];
+
+    assert_eq!(got, expected);
+
+    // Default value relying on current row
+    let mut cmd = wrk.command("window");
+    cmd.arg("lag(n, 1, n) as lag, lead(n, 1, n) as lead")
+        .arg("numbers.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        svec!["g", "n", "lag", "lead"],
+        svec!["a", "1", "1", "2"],
+        svec!["a", "2", "1", "3"],
+        svec!["a", "3", "2", "4"],
+        svec!["b", "4", "3", "4"],
+    ];
+
+    assert_eq!(got, expected);
+}
+
+#[test]
 fn window_lag_and_lead() {
     let wrk = Workdir::new("window_lag_and_lead");
     wrk.create(

@@ -406,23 +406,28 @@ impl ConcreteWindowAggregation {
                 }
             }
             Self::Lead(expr, n, default) => {
-                let Some((future_row_index, future_col_index, future_record, is_padding)) =
-                    future_buffer.unwrap().get(*n)
-                else {
-                    return Ok(DynamicValue::None);
-                };
+                // NOTE: the buffer can be missing the row altogether when there are
+                // less rows than required by the largest lead.
+                match future_buffer.unwrap().get(*n) {
+                    None | Some((_, _, _, true)) => Ok(EvaluationContext::new_with_col_index(
+                        Some(index),
+                        col_index,
+                        record,
+                        headers_index,
+                    )
+                    .evaluate(default)?),
+                    Some((future_row_index, future_col_index, future_record, false)) => {
+                        let value = EvaluationContext::new_with_col_index(
+                            Some(*future_row_index),
+                            *future_col_index,
+                            future_record,
+                            headers_index,
+                        )
+                        .evaluate(expr)?;
 
-                let expr = if *is_padding { default } else { expr };
-
-                let value = EvaluationContext::new_with_col_index(
-                    Some(*future_row_index),
-                    *future_col_index,
-                    future_record,
-                    headers_index,
-                )
-                .evaluate(expr)?;
-
-                Ok(value)
+                        Ok(value)
+                    }
+                }
             }
             Self::FrontCoding(expr, last_string_opt) => {
                 let value = EvaluationContext::new_with_col_index(
