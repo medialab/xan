@@ -949,6 +949,9 @@ impl Args {
             }
         };
 
+        // NOTE: --strict only makes sense for inner joins
+        let strict = self.flag_strict && self.flag_inner;
+
         let left_padding = get_padding(inverted_left_sel.len());
         let right_padding = get_padding(inverted_right_sel.len());
 
@@ -1032,6 +1035,10 @@ impl Args {
                     }
                 }
                 Ordering::Less => {
+                    if strict {
+                        Err("--strict failed: some record from left file did not match!")?;
+                    }
+
                     if self.flag_left || self.flag_full || self.flag_anti {
                         write_only_left(&mut writer, left_record)?;
                     }
@@ -1039,12 +1046,26 @@ impl Args {
                     left_record_opt = left_records.next().transpose()?;
                 }
                 Ordering::Greater => {
+                    if strict {
+                        Err("--strict failed: some record from right file did not match!")?;
+                    }
+
                     if self.flag_right || self.flag_full {
                         write_only_right(&mut writer, right_record)?;
                     }
 
                     right_record_opt = right_records.next().transpose()?;
                 }
+            }
+        }
+
+        if strict {
+            if left_record_opt.is_some() {
+                Err("--strict failed: some record from left file did not match!")?;
+            }
+
+            if right_record_opt.is_some() {
+                Err("--strict failed: some record from right file did not match!")?;
             }
         }
 

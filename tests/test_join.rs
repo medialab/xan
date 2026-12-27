@@ -920,6 +920,67 @@ fn fuzzy_join_drop_key() {
 }
 
 #[test]
+fn merge_join_strict() {
+    let wrk = Workdir::new("merge_join_strict");
+    wrk.create(
+        "people.csv",
+        vec![
+            svec!["id", "name"],
+            svec!["1", "Alice"],
+            svec!["2", "Bob"],
+            svec!["2", "Carol"],
+        ],
+    );
+    wrk.create(
+        "dept.csv",
+        vec![
+            svec!["id", "dept"],
+            svec!["1", "Engineering"],
+            svec!["2", "Marketing"],
+        ],
+    );
+    wrk.create("first.csv", vec![svec!["id", "x"], svec!["1", "a"]]);
+    wrk.create("last.csv", vec![svec!["id", "x"], svec!["2", "b"]]);
+
+    let mut cmd = wrk.command("join");
+    cmd.args(["--strict", "--sorted"])
+        .args(["id", "people.csv", "id", "dept.csv"]);
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        ["id", "name", "dept"],
+        ["1", "Alice", "Engineering"],
+        ["2", "Bob", "Marketing"],
+        ["2", "Carol", "Marketing"],
+    ];
+    assert_eq!(got, expected);
+
+    // One file has a row without any match, before or after the matching ones
+    for other in ["first.csv", "last.csv"] {
+        for files in [["dept.csv", other], [other, "dept.csv"]] {
+            let mut cmd = wrk.command("join");
+            cmd.args(["--strict", "--sorted"])
+                .args(["id", files[0], "id", files[1]]);
+
+            wrk.assert_err(&mut cmd);
+        }
+    }
+
+    // --strict only applies to inner joins
+    let mut cmd = wrk.command("join");
+    cmd.args(["--strict", "--left", "--sorted"])
+        .args(["id", "dept.csv", "id", "first.csv"]);
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        ["id", "dept", "x"],
+        ["1", "Engineering", "a"],
+        ["2", "Marketing", ""],
+    ];
+    assert_eq!(got, expected);
+}
+
+#[test]
 fn merge_join() {
     let wrk = Workdir::new("merge_join");
     wrk.create(
