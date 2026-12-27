@@ -70,6 +70,7 @@ The **laminated** update.
 * Fixing `xan cat rows -I/--intersection`.
 * Fixing `xan hist -m sum` with nonlinear scales.
 * Fixing temporal functions when working on zero spans.
+* Fixing default value of the `lead` window function.
 * Fixing case-sensitive `xan search -R/--replace & --replacement-column` with multiple patterns.
 * Fixing parallel `xan search -R/--replace & --replacement-column`.
 * Fixing `xan scrape` not streaming input when using `--paths` & `--docs`.
