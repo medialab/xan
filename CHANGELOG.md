@@ -82,6 +82,9 @@ The **laminated** update.
 * Fixing commands parsing partial dates vs. timestamps.
 * Fixing `xan split -c & --segments`.
 * Fixing `xan p top -T/--ties`.
+* Fixing `approx_cardinality` aggregation being largely overestimated when computed in parallel.
+* Fixing `<rest>` count of parallel `xan freq -a`.
+* Fixing `approx_quantile` aggregation & `xan stats -a` panicking when there are no numbers.
 * Fixing `xan spark --hide-legend` relation to `-C/--cram`, `-N/--show-numbers` & `-P/--show-percentages`.
 * Fixing `xan spark -c/--category & -T/--time` wrt `-m/--min` & `-M/--max`.
 

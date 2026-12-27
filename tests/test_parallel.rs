@@ -103,6 +103,32 @@ fn parallel_freq() {
 }
 
 #[test]
+fn parallel_freq_approx() {
+    let wrk = Workdir::new("parallel_freq_approx");
+    let mut rows = vec![svec!["color"]];
+    rows.extend((0..50).map(|_| svec!["blue"]));
+    rows.push(svec!["red"]);
+    wrk.create("data1.csv", rows.clone());
+    wrk.create("data2.csv", rows);
+
+    for algo in ["heavy-keeper", "space-saving"] {
+        let mut cmd = wrk.command("parallel");
+        cmd.arg("freq")
+            .args(["--approx", "--approx-algo", algo])
+            .args(["-l", "1"])
+            .args(["data1.csv", "data2.csv"]);
+
+        let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+        let expected = vec![
+            svec!["field", "value", "count"],
+            svec!["color", "blue", "100"],
+            svec!["color", "<rest>", "2"],
+        ];
+        assert_eq!(got, expected);
+    }
+}
+
+#[test]
 fn parallel_freq_single_file() {
     let wrk = Workdir::new("parallel_freq_single_file");
 
@@ -232,6 +258,25 @@ fn parallel_agg() {
     let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
 
     let expected = vec![svec!["sum"], svec!["19"]];
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn parallel_agg_approx_cardinality() {
+    let wrk = Workdir::new("parallel_agg_approx_cardinality");
+    let rows = vec![svec!["name"], svec!["john"], svec!["mary"], svec!["lucy"]];
+    wrk.create("data1.csv", rows.clone());
+    wrk.create("data2.csv", rows.clone());
+    wrk.create("data3.csv", rows);
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("agg")
+        .arg("approx_cardinality(name) as count")
+        .args(["data1.csv", "data2.csv", "data3.csv"]);
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+
+    let expected = vec![svec!["count"], svec!["3"]];
     assert_eq!(got, expected);
 }
 
