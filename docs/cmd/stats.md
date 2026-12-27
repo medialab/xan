@@ -53,7 +53,7 @@ max_length         (default) - Maximum string length
 Stats can be computed in parallel using the -p/--parallel or -t/--threads flags.
 But this cannot work on streams or gzipped files, unless a `.gzi` index (as created
 by `bgzip -i`) can be found beside it. Parallelization is not compatible
-with the -g/--groupby option.
+with the -g/--groupby nor -R/--report options.
 
 Note that the output of the -R/--report can easily be piped into a pager
 thusly (don't forget to force colors):

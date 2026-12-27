@@ -160,6 +160,184 @@ fn parallel_freq_sep() {
 }
 
 #[test]
+fn parallel_freq_empty_cells() {
+    let wrk = Workdir::new("parallel_freq_empty_cells");
+    wrk.create(
+        "data1.csv",
+        vec![svec!["color", "n"], svec!["", "1"], svec!["blue", "1"]],
+    );
+    wrk.create(
+        "data2.csv",
+        vec![svec!["color", "n"], svec!["", "1"], svec!["|", "1"]],
+    );
+
+    let run = |args: &[&str]| -> Vec<Vec<String>> {
+        let mut cmd = wrk.command("parallel");
+        cmd.arg("freq")
+            .args(["-s", "color"])
+            .args(args)
+            .args(["data1.csv", "data2.csv"]);
+        wrk.read_stdout(&mut cmd)
+    };
+
+    assert_eq!(
+        run(&[]),
+        vec![
+            svec!["field", "value", "count"],
+            svec!["color", "<empty>", "2"],
+            svec!["color", "blue", "1"],
+            svec!["color", "|", "1"],
+        ]
+    );
+    assert_eq!(
+        run(&["--no-extra"]),
+        vec![
+            svec!["field", "value", "count"],
+            svec!["color", "blue", "1"],
+            svec!["color", "|", "1"],
+        ]
+    );
+    assert_eq!(
+        run(&["--sep", "|"]),
+        vec![
+            svec!["field", "value", "count"],
+            svec!["color", "<empty>", "4"],
+            svec!["color", "blue", "1"],
+        ]
+    );
+}
+
+#[test]
+fn parallel_freq_no_headers() {
+    let wrk = Workdir::new("parallel_freq_no_headers");
+    wrk.create("data1.csv", vec![svec!["1", "blue"], svec!["2", "blue"]]);
+    wrk.create("data2.csv", vec![svec!["3", "red"]]);
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("freq")
+        .arg("--no-headers")
+        .args(["-s", "1"])
+        .args(["data1.csv", "data2.csv"]);
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let expected = vec![
+        svec!["field", "value", "count"],
+        svec!["1", "blue", "2"],
+        svec!["1", "red", "1"],
+    ];
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn parallel_stats_no_headers() {
+    let wrk = Workdir::new("parallel_stats_no_headers");
+    wrk.create("data1.csv", vec![svec!["a", "4"], svec!["b", "5"]]);
+    wrk.create("data2.csv", vec![svec!["c", "6"]]);
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("stats")
+        .arg("--no-headers")
+        .args(["data1.csv", "data2.csv"]);
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    let got: Vec<_> = got.iter().map(|row| &row[..2]).collect();
+
+    assert_eq!(got, [["field", "count"], ["0", "3"], ["1", "3"]]);
+}
+
+#[test]
+fn parallel_stats_sep() {
+    let wrk = Workdir::new("parallel_stats_sep");
+    wrk.create("data.csv", vec![svec!["n"], svec!["1|2"], svec!["3"]]);
+
+    let run = |args: &[&str]| -> Vec<Vec<String>> {
+        let mut cmd = wrk.command("stats");
+        cmd.args(["--sep", "|"]).args(args).arg("data.csv");
+        wrk.read_stdout(&mut cmd)
+    };
+
+    let got = run(&["-t", "2"]);
+
+    assert_eq!(got[1][..2], ["n", "3"]);
+    assert_eq!(got, run(&[]));
+}
+
+#[test]
+fn parallel_groupby_no_headers() {
+    let wrk = Workdir::new("parallel_groupby_no_headers");
+    wrk.create("data1.csv", vec![svec!["a", "1"], svec!["b", "2"]]);
+    wrk.create("data2.csv", vec![svec!["a", "3"]]);
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("groupby")
+        .arg("--no-headers")
+        .arg("0")
+        .arg("sum(col(1)) as sum")
+        .args(["data1.csv", "data2.csv"]);
+
+    let mut got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+    got.sort();
+
+    assert_eq!(got, [["a", "4"], ["b", "2"]]);
+}
+
+#[test]
+fn parallel_no_headers_name_selection() {
+    let wrk = Workdir::new("parallel_no_headers_name_selection");
+    wrk.create("data.csv", vec![svec!["a", "1"], svec!["b", "2"]]);
+
+    for args in [
+        &["freq", "-s", "a"][..],
+        &["stats", "-s", "a"],
+        &["agg", "count(a)"],
+        &["groupby", "a", "count()"],
+        &["top", "a"],
+    ] {
+        let mut cmd = wrk.command(args[0]);
+        cmd.args(&args[1..])
+            .arg("--no-headers")
+            .args(["-t", "2"])
+            .arg("data.csv");
+
+        wrk.assert_err(&mut cmd);
+    }
+}
+
+#[test]
+fn parallel_count_output() {
+    let wrk = Workdir::new("parallel_count_output");
+    let mut rows = vec![svec!["n"]];
+    rows.extend((0..1500).map(|i| vec![i.to_string()]));
+    wrk.create("data.csv", rows);
+
+    let mut cmd = wrk.command("count");
+    cmd.args(["-H", "-t", "2"])
+        .args(["-o", "count.txt"])
+        .arg("data.csv");
+
+    wrk.assert_success(&mut cmd);
+
+    let got: String = wrk.from_str(&wrk.path("count.txt"));
+    assert_eq!(got.trim(), "1,500");
+}
+
+#[test]
+fn parallel_incompatible_flags() {
+    let wrk = Workdir::new("parallel_incompatible_flags");
+    wrk.create("data.csv", vec![svec!["a", "b"], svec!["1", "2"]]);
+
+    for args in [
+        &["groupby", "a", "count()", "--keep", "b"][..],
+        &["stats", "--report"],
+    ] {
+        let mut cmd = wrk.command(args[0]);
+        cmd.args(&args[1..]).args(["-t", "2"]).arg("data.csv");
+
+        wrk.assert_err(&mut cmd);
+    }
+}
+
+#[test]
 fn parallel_cat() {
     let wrk = Workdir::new("parallel_cat");
     wrk.create(
@@ -278,6 +456,26 @@ fn parallel_top() {
     let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
 
     let expected = vec![svec!["n"], svec!["8"]];
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn parallel_top_rank() {
+    let wrk = Workdir::new("parallel_top_rank");
+    wrk.create("data1.csv", vec![svec!["n"], svec!["4"], svec!["7"]]);
+    wrk.create("data2.csv", vec![svec!["n"], svec!["8"]]);
+
+    let mut cmd = wrk.command("parallel");
+    cmd.arg("top")
+        .arg("n")
+        .args(["-l", "2"])
+        .args(["-r", "rank"])
+        .arg("data1.csv")
+        .arg("data2.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+
+    let expected = vec![svec!["rank", "n"], svec!["1", "8"], svec!["2", "7"]];
     assert_eq!(got, expected);
 }
 
