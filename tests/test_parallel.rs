@@ -44,6 +44,62 @@ fn parallel_count_single_file_preprocess() {
 }
 
 #[test]
+fn parallel_count_no_rows() {
+    let wrk = Workdir::new("parallel_count_no_rows");
+    wrk.create("data1.csv", vec![svec!["color"], svec!["blue"]]);
+    wrk.create("data2.csv", vec![svec!["color"]]);
+
+    let mut cmd = wrk.command("parallel");
+    cmd.args(["-t", "4"])
+        .arg("count")
+        .arg("data1.csv")
+        .arg("data2.csv");
+
+    let got: String = wrk.stdout(&mut cmd);
+
+    assert_eq!(got.trim(), "1");
+}
+
+#[test]
+fn parallel_empty_file() {
+    let wrk = Workdir::new("parallel_empty_file");
+    wrk.create("data.csv", vec![svec!["n"], svec!["1"]]);
+    wrk.write("empty.csv", "");
+
+    // NOTE: a single thread processes files in order
+    for files in [["data.csv", "empty.csv"], ["empty.csv", "data.csv"]] {
+        let mut cmd = wrk.command("parallel");
+        cmd.arg("freq").args(["-t", "1"]).args(files);
+
+        let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+        assert_eq!(got, [["field", "value", "count"], ["n", "1", "1"]]);
+
+        let mut cmd = wrk.command("parallel");
+        cmd.arg("stats").args(["-t", "1"]).args(files);
+
+        let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[1][..2], ["n", "1"]);
+    }
+}
+
+#[test]
+fn parallel_agg_no_rows() {
+    let wrk = Workdir::new("parallel_agg_no_rows");
+    wrk.create("data.csv", vec![svec!["n"]]);
+
+    let mut cmd = wrk.command("agg");
+    cmd.args(["-t", "4"])
+        .arg("count() as count, sum(n) as sum")
+        .arg("data.csv");
+
+    let got: Vec<Vec<String>> = wrk.read_stdout(&mut cmd);
+
+    let expected = vec![svec!["count", "sum"], svec!["0", "0"]];
+    assert_eq!(got, expected);
+}
+
+#[test]
 fn parallel_count_source_column() {
     let wrk = Workdir::new("parallel_count_source_column");
     wrk.create(

@@ -324,6 +324,11 @@ impl FrequencyTables {
     }
 
     fn merge(&mut self, other: Self) -> Result<(), &str> {
+        // NOTE: a completely empty file has no columns
+        if other.counters.is_empty() {
+            return Ok(());
+        }
+
         // First time merge
         if self.counters.is_empty() {
             self.counters = other.counters;
@@ -384,6 +389,11 @@ impl StatsTables {
     }
 
     fn merge(&mut self, other: Self) -> Result<(), &str> {
+        // NOTE: a completely empty file has no columns
+        if other.tables.is_empty() {
+            return Ok(());
+        }
+
         // First time merge
         if self.tables.is_empty() {
             self.tables = other.tables;
@@ -901,15 +911,13 @@ impl Args {
                 .delimiter(self.flag_delimiter)
                 .no_headers(self.flag_no_headers);
 
-            let mut seeker = config.simd_seeker()?.ok_or_else(|| {
-                format!(
-                    "could not sample file {}!",
-                    config
-                        .path
-                        .unwrap_or(PathBuf::from("<stdin>"))
-                        .to_string_lossy()
-                )
-            })?;
+            // NOTE: a file without any rows cannot be sampled, so we fallback to
+            // a path input instead
+            let Some(mut seeker) = config.simd_seeker()? else {
+                actual_threads += 1;
+                chunked_inputs.push(Input::Path(p.clone()));
+                continue;
+            };
 
             let segments = seeker.segments(t)?;
 
