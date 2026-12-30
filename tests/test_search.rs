@@ -29,6 +29,43 @@ fn search() {
 }
 
 #[test]
+fn search_total() {
+    let wrk = Workdir::new("search_total");
+    wrk.create("data.csv", data(true));
+
+    for (args, expected) in [
+        (vec!["foo"], 2),
+        (vec!["xxx"], 0),
+        (vec!["-n", "h1"], 1),
+        (vec!["-v", "foo"], 1),
+        (vec!["-t", "2", "-l", "1", "foo"], 1),
+        (vec!["-Z", "h1"], 0),
+        (vec!["-Z", "-s", "h1", "foobar"], 1),
+    ] {
+        let mut cmd = wrk.command("search");
+        cmd.arg("--total").args(args).arg("data.csv");
+        assert_eq!(wrk.stdout::<usize>(&mut cmd), expected);
+    }
+}
+
+#[test]
+fn search_total_rejects_output_actions_and_context() {
+    let wrk = Workdir::new("search_total_rejects_output_actions_and_context");
+    wrk.create("data.csv", data(true));
+    for args in [
+        ["-c", "count"],
+        ["-f", "flag"],
+        ["-R", "bar"],
+        ["-A", "1"],
+        ["-B", "1"],
+    ] {
+        let mut cmd = wrk.command("search");
+        cmd.arg("--total").args(args).args(["foo", "data.csv"]);
+        wrk.assert_err(&mut cmd);
+    }
+}
+
+#[test]
 fn search_empty_regex() {
     let wrk = Workdir::new("search_empty_regex");
     wrk.create("data.csv", data(true));

@@ -240,6 +240,8 @@ search options:
                                Hihghlighting tag can be customized using --highlight-tag.
     --highlight-tag <name>     Tag name to use to wrap highlights when using -H/--highlight.
                                [default: em]
+    --total                    Print only the number of matching rows, respecting -v and -l.
+                               Cannot be used with context or other output actions.
     -l, --limit <n>            Maximum of number rows to return. Useful to avoid downstream
                                buffering some times (e.g. when searching for very few
                                rows in a big file before piping to `view` or `flatten`).

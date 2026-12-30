@@ -47,6 +47,8 @@ Usage:
 filter options:
     -f, --evaluate-file       Read evaluation expression from a file instead.
     -v, --invert-match        If set, will invert the evaluated value.
+    --total                   Print only the number of matching rows, respecting -v and -l.
+                              Cannot be used with context.
     -l, --limit <n>           Maximum number of rows to return. Useful to avoid downstream
                               buffering some times (e.g. when searching for very few
                               rows in a big file before piping to `view` or `flatten`).
@@ -77,6 +79,7 @@ struct Args {
     flag_delimiter: Option<Delimiter>,
     flag_parallel: bool,
     flag_limit: Option<usize>,
+    flag_total: bool,
     flag_before_context: Option<NonZeroUsize>,
     flag_after_context: Option<NonZeroUsize>,
     flag_threads: Option<usize>,
@@ -86,6 +89,12 @@ struct Args {
 
 impl Args {
     fn resolve(&mut self) -> CliResult<()> {
+        if self.flag_total
+            && (self.flag_before_context.is_some() || self.flag_after_context.is_some())
+        {
+            Err("--total cannot be used with -B/--before-context or -A/--after-context!")?;
+        }
+
         if self.flag_evaluate_file {
             self.arg_expression = fs::read_to_string(&self.arg_expression)?;
         }
@@ -109,7 +118,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut rdr = rconf.simd_reader()?;
     let headers = rdr.byte_headers()?.clone();
 
-    if !rconf.no_headers {
+    if !rconf.no_headers && !args.flag_total {
         wtr.write_byte_record(&headers)?;
     }
 
@@ -141,7 +150,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 matches += 1;
             }
 
-            context_buffer.try_process_owned(is_match, record, |r| wtr.write_byte_record(r))?;
+            if !args.flag_total {
+                context_buffer.try_process_owned(is_match, record, |r| wtr.write_byte_record(r))?;
+            }
 
             if let Some(limit) = args.flag_limit {
                 if matches >= limit {
@@ -166,7 +177,9 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 matches += 1;
             }
 
-            context_buffer.try_process(is_match, &record, |r| wtr.write_byte_record(r))?;
+            if !args.flag_total {
+                context_buffer.try_process(is_match, &record, |r| wtr.write_byte_record(r))?;
+            }
 
             if let Some(limit) = args.flag_limit {
                 if matches >= limit {
@@ -176,6 +189,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
             index += 1;
         }
+    }
+
+    if args.flag_total {
+        wtr.write_record([matches.to_string()])?;
     }
 
     Ok(wtr.flush()?)

@@ -939,6 +939,8 @@ search options:
                                Hihghlighting tag can be customized using --highlight-tag.
     --highlight-tag <name>     Tag name to use to wrap highlights when using -H/--highlight.
                                [default: em]
+    --total                    Print only the number of matching rows, respecting -v and -l.
+                               Cannot be used with context or other output actions.
     -l, --limit <n>            Maximum of number rows to return. Useful to avoid downstream
                                buffering some times (e.g. when searching for very few
                                rows in a big file before piping to `view` or `flatten`).
@@ -1032,6 +1034,7 @@ struct Args {
     flag_highlight: bool,
     flag_highlight_tag: String,
     flag_limit: Option<NonZeroUsize>,
+    flag_total: bool,
     flag_breakdown: bool,
     flag_unique_matches: Option<String>,
     flag_sep: Option<String>,
@@ -1051,17 +1054,11 @@ struct Args {
 
 #[inline(always)]
 fn check_limit(limit_opt: Option<NonZeroUsize>, is_match: bool, matches_count: &mut usize) -> bool {
-    if let Some(limit) = limit_opt {
-        if is_match {
-            *matches_count += 1;
-        }
-
-        if *matches_count >= limit.get() {
-            return false;
-        }
+    if is_match {
+        *matches_count += 1;
     }
 
-    true
+    limit_opt.is_none_or(|limit| *matches_count < limit.get())
 }
 
 impl Args {
@@ -1341,6 +1338,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
 
     let tracking_context = args.flag_before_context.is_some() || args.flag_after_context.is_some();
 
+    if args.flag_total && (actions_count > 0 || tracking_context) {
+        Err("--total cannot be used with context or other output actions!")?;
+    }
+
     if actions_count > 0 && tracking_context {
         Err(
             "-B/--before-context & -A/--after-context only work with the command default mode.\nNo -R/--replace, -H/--highlight, --replacement-column, -b/--breakdown, -c/--count, -f/--flag nor -U/--unique-matches!",
@@ -1450,6 +1451,13 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
     let mut wtr = Config::new(&args.flag_output).simd_writer()?;
     let mut matches_count: usize = 0;
 
+    let finish = |mut wtr: simd_csv::Writer<_>, count: usize| -> CliResult<()> {
+        if args.flag_total {
+            wtr.write_record([count.to_string()])?;
+        }
+        Ok(wtr.flush()?)
+    };
+
     // Fast parser path, without selection
     if args.flag_fast_parser && args.flag_select.is_none() {
         let mut splitter = rconfig.simd_splitter()?;
@@ -1459,7 +1467,10 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         });
 
         if !rconfig.no_headers {
-            wtr.write_splitted_record(splitter.byte_headers()?)?;
+            let headers = splitter.byte_headers()?;
+            if !args.flag_total {
+                wtr.write_splitted_record(headers)?;
+            }
         }
 
         while let Some(record) = splitter.split_record()? {
@@ -1474,7 +1485,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     wtr.write_splitted_record(r)?;
                     Ok(())
                 })?;
-            } else if is_match {
+            } else if is_match && !args.flag_total {
                 wtr.write_splitted_record(record)?;
             }
 
@@ -1483,7 +1494,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             }
         }
 
-        return Ok(wtr.flush()?);
+        return finish(wtr, matches_count);
     }
 
     // Fast parser path, with selection
@@ -1503,7 +1514,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             Selection::full(headers.len())
         };
 
-        if !rconfig.no_headers {
+        if !rconfig.no_headers && !args.flag_total {
             wtr.write_byte_record(&headers)?;
         }
 
@@ -1518,7 +1529,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                 is_match = !is_match;
             }
 
-            if is_match {
+            if is_match && !args.flag_total {
                 wtr.write_zero_copy_byte_record(rconfig.delimiter, &record)?;
             }
 
@@ -1527,7 +1538,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             }
         }
 
-        return Ok(wtr.flush()?);
+        return finish(wtr, matches_count);
     }
 
     let mut rdr = rconfig.simd_reader()?;
@@ -1563,7 +1574,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         headers.push_field(column_name.as_bytes());
     }
 
-    if !rconfig.no_headers {
+    if !rconfig.no_headers && !args.flag_total {
         wtr.write_byte_record(&headers)?;
     }
 
@@ -1728,7 +1739,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
                     if args.flag_flag.is_some() {
                         record.push_field(if is_match { b"true" } else { b"false" });
                         record_to_write_opt.replace(record);
-                    } else if is_match {
+                    } else if is_match && !args.flag_total {
                         record_to_write_opt.replace(record);
                     }
                 }
@@ -1747,7 +1758,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             }
         }
 
-        return Ok(());
+        return finish(wtr, matches_count);
     }
 
     // Single-threaded path
@@ -1920,7 +1931,7 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
             } else if args.flag_flag.is_some() {
                 record.push_field(if is_match { b"true" } else { b"false" });
                 wtr.write_byte_record(&record)?;
-            } else if is_match {
+            } else if is_match && !args.flag_total {
                 wtr.write_byte_record(&record)?;
             }
         }
@@ -1930,5 +1941,5 @@ pub fn run(argv: &[&str]) -> CliResult<()> {
         }
     }
 
-    Ok(wtr.flush()?)
+    finish(wtr, matches_count)
 }

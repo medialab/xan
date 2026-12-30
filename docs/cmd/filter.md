@@ -38,6 +38,8 @@ Usage:
 filter options:
     -f, --evaluate-file       Read evaluation expression from a file instead.
     -v, --invert-match        If set, will invert the evaluated value.
+    --total                   Print only the number of matching rows, respecting -v and -l.
+                              Cannot be used with context.
     -l, --limit <n>           Maximum number of rows to return. Useful to avoid downstream
                               buffering some times (e.g. when searching for very few
                               rows in a big file before piping to `view` or `flatten`).

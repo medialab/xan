@@ -44,6 +44,7 @@ The **laminated** update.
 * Adding `xan flatten --hide-headers, -r/--highlight-regex, --highlight-tag & -G/--grid-cols`.
 * The `fmt` function now accepts a list as substitutions, is more robust to errors and is able to accept more than 8 arguments.
 * Adding `xan search -H/--highlight & --highlight-tag`.
+* Adding `xan search --total` & `xan filter --total`.
 * Adding `xan scrape -F/--foreach-selector, -s/--select & -k/--keep-doc`.
 * Adding `!important` rules to `xan scrape` DSL.
 * Adding `xan explode -C/--combinations <k> & -I/--drop-incomplete`.

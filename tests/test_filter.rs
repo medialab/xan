@@ -16,6 +16,38 @@ fn filter() {
 }
 
 #[test]
+fn filter_total() {
+    let wrk = Workdir::new("filter_total");
+    wrk.create(
+        "data.csv",
+        vec![svec!["a"], svec!["1"], svec!["2"], svec!["3"]],
+    );
+
+    for (args, expected) in [
+        (vec!["a > 1"], 2),
+        (vec!["a > 3"], 0),
+        (vec!["-n", "true"], 4),
+        (vec!["-v", "a > 1"], 1),
+        (vec!["-t", "2", "-l", "1", "a > 1"], 1),
+    ] {
+        let mut cmd = wrk.command("filter");
+        cmd.arg("--total").args(args).arg("data.csv");
+        assert_eq!(wrk.stdout::<usize>(&mut cmd), expected);
+    }
+}
+
+#[test]
+fn filter_total_rejects_context() {
+    let wrk = Workdir::new("filter_total_rejects_context");
+    wrk.create("data.csv", vec![svec!["a"], svec!["1"]]);
+    for flag in ["-A", "-B"] {
+        let mut cmd = wrk.command("filter");
+        cmd.args(["--total", flag, "1", "a > 0", "data.csv"]);
+        wrk.assert_err(&mut cmd);
+    }
+}
+
+#[test]
 fn filter_invert_match() {
     let wrk = Workdir::new("filter_invert_match");
     wrk.create(
